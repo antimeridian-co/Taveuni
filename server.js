@@ -16,6 +16,8 @@ import { Pen } from './core/pen.js';
 import * as people from './core/people.js';
 import { Self } from './core/self.js';
 import { engines, ready } from './engines/index.js';
+import * as chatgpt from './engines/chatgpt.js';
+import * as openrouter from './engines/openrouter.js';
 import { app as here, data, like, likes, prefer } from './core/setup.js';
 import { Watch, sessions, canMeter } from './watch/index.js';
 import { helpers } from './care/help.js';
@@ -26,6 +28,7 @@ import { Power } from './care/power.js';
 import * as net from './care/net.js';
 import { Cal } from './cal/index.js';
 import { calTools } from './cal/tool.js';
+import { shelves } from './cal/folder.js';
 import { Shell } from './shell/index.js';
 import { Update } from './shell/update.js';
 import { pulse } from './watch/pulse.js';
@@ -167,7 +170,7 @@ function rise() {
 // ---- AI가 쓰는 화면의 글. 지금 보고 있는 자리만 쓴다.
 const home = rooms.get('home').room;
 const pen = new Pen({ file: path.join(data, 'pen.json'), cwd: home.files.root, send, explain: (e, p, engine) => home.explain(e, p, engine) });
-let penTimer, linking = false;
+let penTimer, linking = null;
 function penLater() { penTimer ??= setTimeout(() => { penTimer = null; penNow(); }, 120); }
 function penNow() {
   const looking = [...clients].findLast(c => c.at === 'home'), sec = home.people.sec;
@@ -187,6 +190,11 @@ const build = hash([...files.values()].map(String).join(''));
 const pointer = String(files.get('pointer.js'));
 const IMAGES = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif' };
 
+// 로그인 화면을 브라우저에서 연다. 주소가 길어 잘리지 않게, 짧은 주소를 열고 거기서 넘긴다.
+const unhook = () => { linking.abort(); chatgpt.cancel(); openrouter.cancel(); };
+let going = null;
+const visit = to => { going = { id: randomUUID(), to }; launch(`http://127.0.0.1:${port}/auth/go/${going.id}`); };
+
 const server = http.createServer((req, res) => {
   const end = (code, type, body, more = {}) => { res.writeHead(code, { 'content-type': type + (/^text|json|svg/.test(type) ? '; charset=utf-8' : ''), 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', ...more }); res.end(body); };
   if (!hosts.includes(req.headers.host) || req.method !== 'GET') return end(403, 'text/plain', '');
@@ -197,7 +205,11 @@ const server = http.createServer((req, res) => {
     if (q.get('do') === 'quit') { quit(); return end(200, 'text/plain', ''); } if (k === 'widget' || k === 'roll') { anywhere.like({ k, v: !!q.get('v') }); return end(200, 'text/plain', ''); }
     return shell.poll(q, res);
   }
-  if (url === '/auth') return void cal.logged(new URL(req.url, 'http://x').searchParams).then(why => { send({ t: 'joined', why }); end(200, 'text/html', `<!doctype html><meta charset="utf-8"><title>Taveuni</title><p style="font:16px system-ui;margin:20vh auto;max-width:28em">${why || tr`연결했습니다. 이 창은 닫아도 됩니다.`}</p>`); });
+  const told1 = why => end(200, 'text/html', `<!doctype html><meta charset="utf-8"><title>Taveuni</title><p style="font:16px system-ui;margin:20vh auto;max-width:28em">${why || tr`연결했습니다. 이 창은 닫아도 됩니다.`}</p>`), q1 = () => new URL(req.url, 'http://x').searchParams;
+  if (going && url === `/auth/go/${going.id}`) { const to = going.to; going = null; return end(302, 'text/plain', '', { location: to, 'referrer-policy': 'no-referrer' }); }
+  if (url === '/auth/callback') return void chatgpt.finish(q1()).then(told1);
+  if (url === '/auth/openrouter') return void openrouter.finish(q1()).then(told1);
+  if (url === '/auth') return void cal.logged(q1()).then(why => { send({ t: 'joined', why }); told1(why); });
   const page = url === '/' ? 'index.html' : url === '/widget' ? 'widget.html' : url.slice(1);
   if (files.has(page)) {
     return end(200, typeOf(page), files.get(page), {
@@ -376,7 +388,9 @@ const anywhere = {
     if (m.op === 'change') got(cal.change(id, m.it ?? {}, m.scope === 'one' ? 'one' : 'all'));
     if (m.op === 'remove') got(cal.remove(id, m.scope === 'one' ? 'one' : 'all'));
     if (m.op === 'join') back({ t: 'joined', why: await cal.join({ place: str(m.place, 40), how: str(m.how, 20), url: str(m.url, 1000), user: str(m.user, 200), pass: str(m.pass, 200), name: str(m.name, 60), country: str(m.country, 2) }) });
-    if (m.op === 'login') { const u = cal.login(str(m.how, 20), port); if (u) launch(u); }
+    if (m.op === 'shelves') back({ t: 'shelves', list: shelves() });
+    if (m.op === 'folder') { const dir = str(m.dir, 400), s = shelves().find(x => x.dir === dir), ok = s ?? check(dir, [here, data]); back({ t: 'joined', why: ok.error ?? await cal.shelf(s?.name ?? path.basename(ok.dir), ok.dir) }); }
+    if (m.op === 'login') { const u = cal.login(str(m.how, 20), port); if (u) visit(u); }
     if (m.op === 'leave') cal.leave(id); if (m.op === 'sync') cal.sync(id || undefined); if (m.op === 'show') cal.show(id, m); if (m.op === 'to') cal.to(str(m.kind, 10), id); if (m.op === 'move') back({ t: 'called', op: 'move', n: cal.move() });
   },
   // 파일 이름 찾기
@@ -426,17 +440,21 @@ const anywhere = {
   // 키는 화면으로 다시 내보내지 않는다.
   async connect(m, back) {
     const e = engines[str(m.engine, 40)];
-    if (!e || linking) return;
-    linking = true;
+    if (!e || !(m.plan ? e.join : e.connect)) return;
+    if (linking) { if (!linking.plan) return; unhook(); }
+    const mine = linking = Object.assign(new AbortController(), { plan: !!m.plan });
     let at = 0;
     try {
-      const why = await e.connect({ key: str(m.key, 500), url: str(m.url, 300), name: str(m.name, 40) }, p => { if (Date.now() - at > 200 || p.done === p.total) { at = Date.now(); back({ t: 'linking', ...p }); } });
+      const tell1 = p => { if (p.login || Date.now() - at > 200 || p.done === p.total) { at = Date.now(); back({ t: 'linking', ...p }); } };
+      const why = m.plan ? await e.join({ port, open: visit, tell: tell1, signal: mine.signal }) : await e.connect({ key: str(m.key, 500), url: str(m.url, 300), name: str(m.name, 40) }, tell1);
+      if (linking !== mine || why === null) return;
       back({ t: 'linked', why });
       if (!why) people.reseat();
       send(faces());
       for (const r of rooms.values()) r.room.renew();
-    } finally { linking = false; }
+    } finally { if (linking === mine) linking = null; }
   },
+  unhook() { if (linking?.plan) unhook(); },
   // 모두를 한 AI로 옮긴다
   seatall(m) { if (ready().includes(m.engine)) for (const s of people.all()) people.update(s.id, { engine: m.engine }); },
   folder() { launch(data); },
@@ -480,6 +498,7 @@ wss.on('connection', ws => {
     try {
       const m = JSON.parse(raw), r = rooms.get(m.room);
       if (m.t === 'watch' && (ws.sess = m.tab === 'sess')) { watch.close(back); return tellSessions(back); }
+      if (m.t === 'watch' && m.tab === 'use' && !watch.now) pulse().then(() => setTimeout(() => { if (!watch.now) pulse().then(back); }, 600));
       if (m.t === 'watch') return m.tab ? watch.open(back, ['use', 'hands', 'day', 'ports', 'near'].includes(m.tab) ? m.tab : 'use') : watch.close(back);
       if (Object.hasOwn(anywhere, m.t)) return await anywhere[m.t](m, back, ws);
       if (!Object.hasOwn(inRoom, m.t) || !r || ('who' in m && !r.team.includes(m.who))) return;

@@ -24,11 +24,12 @@ export function again() { if (tab) { send('watch', { tab: eye() }); if (can) car
 export function take(m) {
   if (m.t === 'pcPast') { past = m.past; return true; }
   if (m.t === 'pc') { if (m.point[0] !== past.at(-1)?.[0]) past.push(m.point); if (past.length > 300) past.shift(); M.use = m; if (['use', 'keep', 'sess'].includes(view())) draw(); return true; }
+  if (m.t === 'pulse') { M.soon = m; if (tab === 'keep' && !M.use) draw(); return true; }
   if (['hands', 'day', 'ports'].includes(m.t)) { M[m.t] = m; if (eye() === m.t) draw(); return true; }
   if (m.t === 'quit') { ending(m); return true; }
   return care.take(m);
 }
-const DRAW = { keep: v => care.keep(v, M.use), sess, use, hands, day, disk: v => care.disk(v), apps: v => care.apps(v), dev: v => care.dev(v), net: v => care.net(v) };
+const DRAW = { keep: v => care.keep(v, M.use, M.soon), sess, use, hands, day, disk: v => care.disk(v), apps: v => care.apps(v), dev: v => care.dev(v), net: v => care.net(v) };
 export const power = p => { care.power(p); if (tab === 'keep') draw(); }, warn = how => care.warn(how), seek = q => care.seek(q);
 function draw() {
   if (document.hidden || !tab) return; const k = view(), none = ['sess', 'use', 'hands', 'day'].includes(k) && !M[k], key = none ? `${k}…` : k;

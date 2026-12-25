@@ -192,17 +192,18 @@ export class Care {
 
   // ---- 설치한 프로그램과 자동 실행
   async apps(tell) {
+    if (!this.app && tell) { try { tell({ t: 'apps', list: JSON.parse(fs.readFileSync(path.join(this.data, 'apps.json'), 'utf8')), more: true }); } catch {} } // 처음에는 지난번 목록부터 보인다
     this.app = null; const l = await this.installed();
     // 프로그램이 적어 둔 크기는 틀릴 때가 있다. 잰 값이 있으면 그것을 쓰고, 재지 않았는데 터무니없이 크면 비운다.
     // 여러 프로그램이 같은 폴더를 적어 두었으면(Adobe 등) 그 안에서 이름이 같은 폴더를 찾는다.
     const n = new Map(), flat = t => t.toLowerCase().replace(/[^a-z0-9가-힣]/g, ''); for (const a of l) if (a.at) n.set(a.at, (n.get(a.at) ?? 0) + 1);
     for (const a of l) { const d = a.at && (n.get(a.at) > 1 ? this.under(a.at).find(k => flat(path.basename(k.p)) === flat(a.name))?.size : this.sized(a.at)); if (d) a.size = d; else if (a.size > 100 * 1024 * MB) a.size = 0; }
     const view = ok => ({ t: 'apps', list: l.map(({ at, icon, ...a }) => ({ ...a, ...(ok && !ok(icon) && { pic: '' }), has: !!at })).sort((a, b) => b.size - a.size) });
-    await this.pictures(l, ok => tell?.({ ...view(ok), more: true })); return view();
+    await this.pictures(l, ok => tell?.({ ...view(ok), more: true })); const now = view(); put(path.join(this.data, 'apps.json'), JSON.stringify(now.list)); return now;
   }
   under(p) { for (const t of this.trees.values()) { const d = t.D.get(p); if (d) return d.kids; } return []; }
   sized(p) { for (const t of this.trees.values()) { const d = t.D.get(p) ?? t.D.get(p.replace(/[\\/]$/, '')); if (d) return d.size; } return 0; }
-  async cut(key) { const a = this.app?.find(x => x.id === key); if (!a) return { ok: false }; const r = await os.cut(a, p => this.sized(p)); if (r.ok) this.note({ what: 'cut', name: a.name, size: r.size ?? a.size, ...(r.marks && { marks: r.marks }) }); return r; }
+  async cut(key) { const a = (await this.installed()).find(x => x.id === key); if (!a) return { ok: false }; const r = await os.cut(a, p => this.sized(p)); if (r.ok) this.note({ what: 'cut', name: a.name, size: r.size ?? a.size, ...(r.marks && { marks: r.marks }) }); return r; }
   async starts(tell) {
     await this.installed(); const l = await os.starts(); this.boot = l; for (const s of l) { s.exe = s.exe?.replace(/%([^%]+)%/g, (m, n) => process.env[n] ?? m) ?? ''; s.dir = s.fam ? '' : s.exe && path.isAbsolute(s.exe) && own(path.dirname(s.exe)) ? path.dirname(s.exe) : ''; s.icon = s.fam ? (this.app?.find(a => a.store && a.id.includes(s.fam.split('_')[0]) && a.id.endsWith(s.fam.split('_')[1]))?.icon || this.app?.find(a => a.icon && a.name.includes(s.name))?.icon) ?? '' : s.exe; if (s.fam) s.dir = s.icon.match(/^.*[\\/]WindowsApps[\\/][^\\/]+/i)?.[0] ?? ''; }
     const L = this.live(), heavy = s => { const e = s.exe && os.same(s.exe), d = s.dir && os.same(s.dir); return L.reduce((n, [at, p]) => n + (at === e || (d && inside(at, d)) ? p.mem : 0), 0) * MB; };

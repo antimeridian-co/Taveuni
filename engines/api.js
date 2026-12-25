@@ -4,9 +4,9 @@ import { tr } from '../public/lang.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { z } from 'zod';
 import { data, setup, save } from '../core/setup.js';
 import * as wire from './wire.js';
+import { reach, shape } from './hand.js';
 
 const TALKS = path.join(data, 'talks'), OLD = 90 * 864e5;
 try { for (const f of fs.readdirSync(TALKS)) { const p = path.join(TALKS, f); if (Date.now() - fs.statSync(p).mtimeMs > OLD) fs.rmSync(p); } } catch {}
@@ -18,22 +18,13 @@ export function address(s) {
   try { const u = new URL(/^https?:\/\//i.test(s) ? s : `http${near(s) ? '' : 's'}://${s}`); return u.protocol === 'https:' || (u.protocol === 'http:' && near(u.hostname)) ? (u.origin + u.pathname).replace(/\/+$/, '').replace(/\/chat\/completions$/, '') : null; } catch { return null; }
 }
 
-// 도구의 입력 모양에서 서비스마다 받아 주는 것만 남긴다.
-const KEEP = ['type', 'description', 'properties', 'required', 'items', 'enum', 'anyOf'];
-function lean(s) {
-  if (Array.isArray(s)) return s.map(lean);
-  if (!s || typeof s !== 'object') return s;
-  return Object.fromEntries(Object.entries(s).filter(([k]) => KEEP.includes(k)).map(([k, v]) => [k, k === 'properties' ? Object.fromEntries(Object.entries(v).map(([n, x]) => [n, lean(x)])) : lean(v)]));
-}
-const shape = t => ({ name: t.name, description: t.about, parameters: lean(z.toJSONSchema(z.object(t.input))) });
-
 const SUM = tr`지금까지의 대화를 이어서 일할 수 있게 정리한다. 부탁받은 일, 정한 것, 고친 파일과 내용, 남은 일을 빠짐없이 적고 인사나 설명은 쓰지 않는다.`;
 
 export function make(def) {
   const { id, kind, local } = def, spare = new Set(), now = { models: [], at: 0, down: '' };
   const link = () => setup.links?.[id], title = () => link()?.name || def.title;
-  const base = () => link()?.url || def.base, call = wire[kind];
-  const gate = () => (!link() ? 'off' : local ? 'local' : 'key');
+  const base = () => link()?.url || def.base, call = wire[kind], plan = () => !!(def.plan && link()?.plan), key1 = async () => (plan() ? def.plan.key() : link()?.key);
+  const gate = () => (!link() ? 'off' : local ? 'local' : plan() ? 'plan' : 'key');
   const get = async (to, key, ms = 15_000) => {
     const r = await fetch(to, { redirect: 'error', signal: AbortSignal.timeout(ms), headers: key ? { authorization: `Bearer ${key}` } : {} });
     if (!r.ok) throw new wire.Refused(r.status, (await r.text()).slice(0, 200));
@@ -50,7 +41,9 @@ export function make(def) {
         return can.includes('embedding') ? null : { value: m.name, name: m.name.replace(/:latest$/, ''), efforts: [], hands: can.includes('tools'), eyes: can.includes('vision'), thinks: can.includes('thinking'), room: Math.min(most || 16384, 16384) };
       })).then(l => l.filter(Boolean));
     }
-    const l = await get(`${at}/models`, key, local ? 4000 : 15_000), all = (Array.isArray(l) ? l : l.data ?? []).filter(m => m?.id);
+    const l = await get(`${at}/models`, key, local ? 4000 : 15_000);
+    if (l.models?.[0]?.slug) return l.models.filter(m => m.visibility === 'list').map((m, n) => ({ value: m.slug, name: m.display_name ?? m.slug, older: n > 7, efforts: def.efforts?.({ id: m.slug }) ?? [], hands: true, eyes: true, room: m.context_window ?? 0 })); // 요금제로 쓸 때의 목록
+    const all = (Array.isArray(l) ? l : l.data ?? []).filter(m => m?.id);
     const ids = new Set(all.map(m => m.id));
     return all.filter(m => !/embed|whisper|tts|speech|audio|transcri|realtime|moderation|image|imagen|veo|sora|dall|guard|rerank|ocr|babbage|davinci|instruct-\d|live/i.test(m.id) && (def.only?.(m) ?? true))
       .filter(m => !/-\d{4}-\d{2}-\d{2}$/.test(m.id) || !ids.has(m.id.slice(0, -11)))
@@ -63,7 +56,7 @@ export function make(def) {
     if (!link() || Date.now() - now.at < (local ? 50_000 : now.models.length ? 6 * 36e5 : 60_000)) return false;
     const was = JSON.stringify([now.models, now.down]);
     now.at = Date.now();
-    try { now.models = await list(base(), link().key); now.down = ''; } catch (e) { now.down = why(e) ?? tr`연결하지 못했습니다.`; if (local) now.models = []; }
+    try { now.models = await list(base(), await key1()); now.down = ''; } catch (e) { now.down = why(e) ?? tr`연결하지 못했습니다.`; if (local || /chatgpt_signin/.test(e.message)) now.models = []; }
     return was !== JSON.stringify([now.models, now.down]);
   }
 
@@ -76,16 +69,29 @@ export function make(def) {
     let l, to = at;
     try { try { l = await list(at, key); } catch (e) { if (!url || kind !== 'chat' || !/HTTP 404/.test(e.message) || /\/v1$/.test(at)) throw e; l = await list(to = `${at}/v1`, key); } } catch (e) { return why(e, url ? new URL(at).host : def.title) ?? tr`연결하지 못했습니다. (${String(e.message).slice(0, 120)})`; }
     if (!l.length) return local ? tr`${def.title}에 받아 둔 모델이 없습니다.` : tr`쓸 수 있는 모델이 없습니다.`;
+    if (plan()) def.plan.leave();
     save({ links: { ...setup.links, [id]: { ...(key && { key }), ...((url || to !== def.base) && { url: to }), ...(def.custom && { name: String(name ?? '').replace(/[<>&"'`\\]/g, '').trim().slice(0, 30) || new URL(at).host }) } } });
     Object.assign(now, { models: l, at: Date.now(), down: '' });
     return '';
   }
-  function disconnect() { const { [id]: _, ...rest } = setup.links ?? {}; save({ links: rest }); Object.assign(now, { models: [], at: 0, down: '' }); }
+  // 내 계정으로 쓴다. 브라우저에서 로그인이 끝날 때까지 기다린다. 그만두면 null이다.
+  async function join({ port, open }) {
+    if (def.sign) { const got = await new Promise(done => open(def.sign.begin(port, done))); return got && (got.why ?? connect({ key: got.key })); } // 로그인하면 키를 만들어 주는 곳
+    const said = await new Promise(done => open(def.plan.begin(port, done)));
+    if (said !== '') return said;
+    let l; try { l = await list(def.base, await def.plan.key()); } catch (e) { return def.plan.why(String(e.message)) ?? tr`연결하지 못했습니다.`; }
+    if (!l.length) return tr`쓸 수 있는 모델이 없습니다.`;
+    save({ links: { ...setup.links, [id]: { plan: true } } });
+    Object.assign(now, { models: l, at: Date.now(), down: '' });
+    return '';
+  }
+  function disconnect() { if (plan()) def.plan.leave(); const { [id]: _, ...rest } = setup.links ?? {}; save({ links: rest }); Object.assign(now, { models: [], at: 0, down: '' }); }
   // 이 컴퓨터에서 돌아가고 있는지
   const here = () => (local ? get(kind === 'ollama' ? `${def.base}/api/tags` : `${def.base}/models`, '', 700).then(() => true, () => false) : Promise.resolve(false));
 
   function why(e, name = title()) {
     const s = String(e?.cause?.code ?? '') + ' ' + String(e?.message ?? e);
+    if (plan()) { const no = def.plan.why(s); if (no) return no; }
     if (/HTTP 402|insufficient|credit|balance|exceeded your current quota|billing/i.test(s)) return tr`API 잔액이 부족합니다.`;
     if (/HTTP 401|HTTP 403|api.?key|unauthori[sz]ed/i.test(s)) return tr`API 키가 맞지 않습니다. 설정에서 다시 연결하세요.`;
     if (/ECONNREFUSED|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|fetch failed|TimeoutError|aborted due to timeout/i.test(s)) return local || def.custom ? tr`${name}에 연결되지 않습니다. 켜져 있는지 확인하세요.` : tr`인터넷 연결을 확인하세요.`;
@@ -96,11 +102,11 @@ export function make(def) {
   }
   const model1 = m => now.models.find(x => x.value === m);
   // 맡은 일의 무게에 맞는 모델. 이름에 작은 모델이라고 적힌 것이 없으면 첫 모델을 쓴다.
-  const pick = big => { const l = now.models, small = l.find(m => /mini|flash|small|lite|haiku|fast|nano/i.test(m.value)), large = l.find(m => !/mini|flash|small|lite|haiku|fast|nano/i.test(m.value)); const m = (big ? large : small) ?? l[0]; return { model: m?.value ?? '', effort: m?.efforts.includes('medium') ? 'medium' : m?.efforts[0] ?? 'medium' }; };
+  const pick = big => { const l = now.models, small = l.find(m => /(?<!ge)mini|flash|small|lite|haiku|fast|nano/i.test(m.value)), large = l.find(m => !/(?<!ge)mini|flash|small|lite|haiku|fast|nano/i.test(m.value)); const m = (big ? large : small) ?? l[0]; return { model: m?.value ?? '', effort: m?.efforts.includes('medium') ? 'medium' : m?.efforts[0] ?? 'medium' }; };
 
   async function* write({ model, system, text, stop }) {
     const m = model1(model);
-    try { for await (const e of call({ base: base(), key: link()?.key, model, system, history: [{ role: 'user', text }], tools: [], still: m?.thinks, room: m?.room || 8192, effort: m?.efforts.includes('low') ? 'low' : '', signal: stop.signal, spare })) if (e.text) yield e.text; }
+    try { for await (const e of call({ base: base(), key: await key1(), plan: plan(), model, system, history: [{ role: 'user', text }], tools: [], still: m?.thinks, room: m?.room || 8192, effort: m?.efforts.includes('low') ? 'low' : '', signal: stop.signal, spare })) if (e.text) yield e.text; }
     catch (e) { throw e.status === 429 && !why(e) ? Object.assign(new Error('rate_limit'), { resets: Date.now() / 1000 + (e.after || 60) }) : e; }
   }
 
@@ -130,7 +136,7 @@ export function make(def) {
       step = new AbortController();
       let end, tries = 0;
       for (;;) try {
-        for await (const e of call({ base: base(), key: link()?.key, model, system, history: list, tools: m?.hands === false ? [] : shapes, web, effort: m?.efforts.includes(effort) ? effort : '', room: m?.room || 16384, signal: AbortSignal.any([stop.signal, step.signal]), spare, ...more })) {
+        for await (const e of call({ base: base(), key: await key1(), plan: plan(), model, system, history: list, tools: m?.hands === false ? [] : shapes, web, effort: m?.efforts.includes(effort) ? effort : '', room: m?.room || 16384, signal: AbortSignal.any([stop.signal, step.signal]), spare, ...more })) {
           if (e.text) { if (!more.quiet) on({ t: 'text', start: !talking, text: e.text }); if (!talking && !more.quiet) on({ t: 'doing', doing: 'talking' }); talking = true; tries = 9; }
           else if (e.think || e.call) { talking = false; if (!more.quiet) on({ t: 'doing', doing: 'thinking', ...(e.call && { tool: e.call }) }); }
           else if (e.web) { talking = false; on({ t: 'act', id: e.web.id, tool: e.web.tool, input: e.web.input }); on({ t: 'acted', id: e.web.id, ok: true }); }
@@ -138,6 +144,7 @@ export function make(def) {
         }
         break;
       } catch (e) {
+        if (plan() && e.status === 401 && !tries) { tries = 1; def.plan.stale(); continue; }
         if (stop.signal.aborted || step.signal.aborted || tries++ > 1 || !(e.status >= 500 || /ECONNRESET|terminated|socket/i.test(`${e.message} ${e.cause?.code}`))) throw e;
         await new Promise(r => setTimeout(r, 1500 * tries));
       } finally { talking = false; }
@@ -151,17 +158,10 @@ export function make(def) {
       if (text.trim()) { history = [{ role: 'user', text: tr`[앞에서 나눈 대화를 정리한 것]\n${text.trim()}` }]; used = 0; }
     }
     async function use(c) {
-      const t = hands.find(x => x.name === c.name), got = t && c.args && z.object(t.input).safeParse(c.args);
       on({ t: 'act', id: c.id, tool: c.name, input: c.args ?? {} });
-      let ok = false, out;
-      if (!t) out = { text: tr`이 방에서는 쓰지 않는 도구다.` };
-      else if (!got?.success) out = { text: tr`입력이 맞지 않는다. ${got ? got.error.issues.map(i => `${i.path.join('.')}: ${i.message}`).join(', ') : 'JSON'}` };
-      else {
-        const g = guard(t.name, got.data), a = g.act === 'deny' ? { ok: false, why: g.why } : g.act === 'ask' ? await ask(t.name, got.data, stop.signal) : { ok: true };
-        if (!a.ok) { out = { text: a.why }; if (a.halt) stop.abort(); }
-        else try { out = await t.run(got.data); ok = true; } catch (e) { out = { text: tr`하지 못했다. ${String(e.message).slice(0, 200)}` }; }
-      }
-      on({ t: 'acted', id: c.id, ok });
+      const out = await reach(hands, { guard, ask, signal: stop.signal }, c.name, c.args);
+      if (out.halt) stop.abort();
+      on({ t: 'acted', id: c.id, ok: out.ok });
       history.push({ role: 'tool', id: c.id, name: c.name, text: out.text ?? '', ...(out.images?.length && { images: out.images }) });
     }
     async function run(job) {
@@ -200,5 +200,5 @@ export function make(def) {
       close() { ended = true; if (busy) stop.abort(); },
     };
   }
-  return { get title() { return title(); }, get url() { return local || def.custom ? link()?.url ?? def.base ?? '' : ''; }, maker: def.maker, keys: def.keys, local: !!local, custom: !!def.custom, web: !!def.web, needs: def.key !== false, gate, look, connect, disconnect, here, why: e => why(e), write, open, pick, state: () => ({ models: now.models, why: gate() === 'off' ? tr`${title()} 연결이 필요합니다.` : now.models.length ? '' : now.down || tr`연결 중입니다.` }) };
+  return { get title() { return title(); }, get url() { return local || def.custom ? link()?.url ?? def.base ?? '' : ''; }, maker: def.maker, keys: def.keys, local: !!local, custom: !!def.custom, web: !!def.web, needs: def.key !== false, plan: () => (def.plan || def.sign) && { by: def.title, usage: (def.plan ?? def.sign).usage }, gate, look, connect, join, disconnect, here, why: e => why(e), write, open, pick, state: () => ({ models: now.models, why: gate() === 'off' ? tr`${title()} 연결이 필요합니다.` : now.models.length ? '' : now.down || tr`연결 중입니다.` }) };
 }

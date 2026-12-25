@@ -8,6 +8,8 @@ export function josa(word, pair) {
   return word + (batchim ? has : none);
 }
 
+// 긴 할 일은 목록에 첫 문장만 적는다
+export const lead = t => (t.match(/^.{6,}?[^\s\d.][.。](?=\s+\S)/)?.[0] ?? t).replace(/[.。]$/, '');
 export const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 export const clock = at => new Date(at).toLocaleString(place, { ...(new Date(at).toDateString() !== new Date().toDateString() && { month: 'long', day: 'numeric' }), hour: 'numeric', minute: '2-digit' });
 

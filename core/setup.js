@@ -26,7 +26,7 @@ const here = new Intl.Locale(process.env.TAVEUNI_LANG || Intl.DateTimeFormat().r
 const LIKES = {
   lang: of(['', ...LANGS]), zoom: of([100, 80, 90, 110, 125, 150]), enter: of(['enter', 'mod']), company: text(60), me: text(20),
   ring: on(true), ask: on(true), quiet: { v: '', ok: x => x === '' || /^([01]\d|2[0-3]):[0-5]\d-([01]\d|2[0-3]):[0-5]\d$/.test(x) },
-  widget: on(false), parts: some(['cal', 'todo', 'memo', 'pc', 'work'], ['cal', 'todo']), span: of(['m', 's', 'l']), glass: of([100, 90, 75, 60]),
+  widget: on(false), parts: some(['cal', 'todo', 'memo', 'pc', 'work'], ['cal', 'todo', 'memo']), span: of(['m', 's', 'l']), glass: of([100, 90, 75, 60]),
   roll: on(false), roof: of(['desk', 'top']), size: of(['m', 's', 'l']), hot: of(['', 'ctrl+alt+space', 'alt+space', 'ctrl+shift+space']),
   week: { ...of([0, 1, 6]), v: [0, 1, 6].includes(day1) ? day1 : 0 }, lunar: on(false), secal: on(false), update: of(['tell', 'auto', 'off']),
 };

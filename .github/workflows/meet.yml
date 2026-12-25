@@ -1,0 +1,22 @@
+# Downloads each company's program and checks that it starts and asks for a sign-in. No account is used.
+name: meet
+on:
+  push:
+    branches: [next]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  meet:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci --omit=optional --ignore-scripts
+      - run: node build/meet.mjs

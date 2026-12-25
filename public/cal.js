@@ -91,17 +91,21 @@ export function page(box) {
 let deep = 3;
 export const mini = wide => { need(); return `<div class="mh1"><b>${esc(say(at0(`${V.month}-01`), { year: 'numeric', month: 'long' }))}</b><button type="button" class="icon" data-cal="prev" aria-label="${tr`이전 달`}" title="${tr`이전 달`}">${ic('left')}</button><button type="button" class="icon" data-cal="next" aria-label="${tr`다음 달`}" title="${tr`다음 달`}">${ic('right')}</button></div><div class="month${wide ? '' : ' dots2'}">${grid(list(), wide ? { rows: deep } : { small: true })}</div>`; };
 export const fit = m => { if (!m || m.classList.contains('dots2')) return; const n = Math.max(1, Math.floor(((m.clientHeight - 34) / span1().weeks - 40) / 24)); if (n !== deep) { deep = n; draw(); } };
-export const isToday = () => V.day === V.now, dayName = () => say(at0(V.day), { month: 'long', day: 'numeric', weekday: 'long' }), lines = () => { need(); return on(list(), V.day).map(e => line(e)).join(''); };
+export const now = () => V.day, isToday = () => V.day === V.now, dayName = () => say(at0(V.day), { month: 'long', day: 'numeric', weekday: 'long' }), lines = () => { need(); return on(list(), V.day).map(e => line(e)).join(''); };
 // 한 줄로 더하기. "15:00 회의", "오후 3시 회의", "3pm meeting"처럼 시각을 앞에 적으면 그 시각에 넣는다.
-export function adder(f) { put(f, `<input name="t" maxlength="300" autocomplete="off" aria-label="${tr`추가`}" placeholder="${tr`추가`}"><div class="seg" role="group">${KINDS.map(([k, n]) => `<button type="button" data-cal="kind" data-v="${k}" aria-pressed="${V.kind === k}">${n}</button>`).join('')}</div>`); }
+const ADD = { event: tr`일정 추가`, todo: tr`할 일 추가`, memo: tr`메모 추가` };
+export const kinds = (l = KINDS.map(k => k[0]), now = V.kind) => `<div class="seg" role="group">${KINDS.filter(k => l.includes(k[0])).map(([k, n]) => `<button type="button" data-cal="kind" data-v="${k}" aria-pressed="${now === k}">${n}</button>`).join('')}</div>`, kind = () => V.kind;
+// only: 이 갈래에만 넣는다. 갈래를 고르는 단추는 부른 쪽에서 그린다.
+export function adder(f, only) { const k = only ?? V.kind; if (!f.firstChild) f.innerHTML = `<input name="t" autocomplete="off">${only ? '' : '<div></div>'}`; const i = f.firstChild; i.placeholder = ADD[k]; i.setAttribute('aria-label', ADD[k]); i.maxLength = k === 'memo' ? 1000 : 300; if (!only) put(f.lastChild, kinds()); }
 export function timed(s) {
   let m = s.match(/^(오전|오후|am|pm)?\s*(\d{1,2})(?::(\d\d)|시(?:\s*(반)|\s*(\d{1,2})분)?)(?:에)?\s+(.+)$/i) ?? s.match(/^()(\d{1,2})(?::(\d\d))?\s*(am|pm)\s+(.+)$/i); if (!m) return null;
   const en = m.length === 6, half = (en ? m[4] : m[1] ?? '').toLowerCase(), mm = en ? +(m[3] ?? 0) : m[3] ? +m[3] : m[4] ? 30 : +(m[5] ?? 0); let h = +m[2]; if (/오후|pm/.test(half) && h < 12) h += 12; if (/오전|am/.test(half) && h === 12) h = 0; if (h > 23 || mm > 59) return null;
   return { time: `${pad(h)}:${pad(mm)}`, title: m.at(-1) };
 }
-export function quick(f, day = V.day) {
-  const s = f.t.value.trim(); if (!s) return; const t = V.kind === 'event' ? timed(s) : null, end = t && new Date(+new Date(`${day}T${t.time}`) + 36e5);
-  op('add', { it: { kind: V.kind, title: t?.title ?? s, start: t ? `${day}T${t.time}` : day, ...(t && { end: `${ymd(end)}T${clock(end)}` }), ...(t && { bell: 10 }) } }); f.t.value = '';
+// only가 있으면 그 갈래에 넣고, 할 일과 메모에는 날짜를 붙이지 않는다.
+export function quick(f, only, day = V.day) {
+  const s = f.t.value.trim(); if (!s) return; const kind = only ?? V.kind, t = kind === 'event' ? timed(s) : null, end = t && new Date(+new Date(`${day}T${t.time}`) + 36e5);
+  op('add', { it: { kind, title: t?.title ?? s, ...((kind === 'event' || !only) && { start: t ? `${day}T${t.time}` : day }), ...(t && { end: `${ymd(end)}T${clock(end)}` }), ...(t && { bell: 10 }) } }); f.t.value = '';
 }
 
 // ---- 적는 창
@@ -110,7 +114,7 @@ const INKS = ['', '#c4412a', '#d98324', '#8a7a12', '#2f7d4f', '#1f6fcf', '#5b57c
 const parted = r => { const u = r.match(/;UNTIL=(\d{4})(\d\d)(\d\d)/); return { base: r.replace(/;UNTIL=\w+/, ''), until: u ? `${u[1]}-${u[2]}-${u[3]}` : '' }; };
 const all1 = () => [...V.got.list, ...V.today, ...V.loose, ...V.todos];
 export function edit(e, more = {}) {
-  const d = $('#ev'), f = d.querySelector('form'), c = calOf(e?.cal), ro = !!c?.ro, S = { kind: e?.kind ?? more.kind ?? V.kind, scope: 'one', color: e?.color ?? '', dated: e ? !e.loose : more.kind !== 'memo' || !!more.day, all: e ? e.all : true };
+  const d = $('#ev'), f = d.querySelector('form'), c = calOf(e?.cal), ro = !!c?.ro, S = { kind: e?.kind ?? more.kind ?? V.kind, scope: 'one', color: e?.color ?? '', dated: e ? !e.loose : more.dated ?? (more.kind !== 'memo' || !!more.day), all: e ? e.all : true };
   const day = more.day ?? (e && !e.loose ? e.day : V.day), hour = new Date(Date.now() + 36e5 - Date.now() % 36e5), v = { title: e?.title ?? '', a: e?.loose ? day : e?.day ?? day, b: e?.loose ? day : e?.last ?? e?.day ?? day, at: e && !e.all && !e.loose ? clock(e.at) : clock(hour), et: e && !e.all && !e.loose ? clock(e.end) : clock(+hour + 36e5), place: e?.place ?? '', note: e?.note ?? '', bell: e?.bell ?? '', cal: e?.cal ?? V.cal.to[S.kind], ...parted(e?.rule ?? '') };
   if (e && !e.all && !e.loose) v.b = ymd(e.end);
   const keep = () => { for (const k of Object.keys(v)) if (f[k]?.value !== undefined) v[k] = f[k].value; }, opt = (l, now) => l.map(([k, n]) => `<option value="${esc(String(k))}"${String(k) === String(now) ? ' selected' : ''}>${esc(n)}</option>`).join('');

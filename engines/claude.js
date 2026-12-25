@@ -29,7 +29,8 @@ const plain = (exe = now.exe ?? programs()[0]?.exe) => ({ env: cleanEnv(), ...(e
 
 // ---- 쓸 프로그램. 업데이트되면 새 판을 저절로 쓰고, 새 판이 움직이지 않으면 바로 앞의 판을 쓴다.
 const now = { exe: null, models: [], key: null };
-let looking, failed = new Map();
+let looking, failed = new Map(); // 대답하지 않은 판: { at, n }. 1분부터 두 배씩 쉬고, 한 시간을 넘기지 않는다.
+const resting = p => { const f = failed.get(p.key); return !!f && Date.now() - f.at < Math.min(60, 2 ** (f.n - 1)) * 60_000; };
 
 export function programs(home = homedir()) {
   const shelf = path.join(home, '.local', 'share', 'claude', 'versions'), usual = path.join(home, '.local', 'bin', process.platform === 'win32' ? 'claude.exe' : 'claude');
@@ -62,17 +63,19 @@ function names(list) {
 }
 
 // 프로그램이 그대로면 아무것도 하지 않는다. 바뀌었으면 새 것부터 차례로 시험한다. 바뀐 것이 있으면 true.
+// 컴퓨터가 바빠 새 판이 늦게 대답했으면 앞의 판을 쓰다가, 새 판이 대답할 때 옮긴다.
 export function look(list = programs()) {
   if (gate() === 'off') return Promise.resolve(false);
   const key = [gate(), setup.key, ...list.map(p => p.key)].join('\n');
-  if (key === now.key) return Promise.resolve(false);
+  const same = key === now.key, ahead = same ? list.slice(0, Math.max(0, list.findIndex(p => p.exe === now.exe))) : list;
+  if (same && ahead.every(resting)) return Promise.resolve(false);
   return looking ??= (async () => {
     const was = now.exe + JSON.stringify(now.models);
     if (!kit()) await install(() => {}, false);
     if (!query) ({ query, createSdkMcpServer, tool } = await import(pathToFileURL(kit()).href));
-    for (const p of list) {
-      if (Date.now() - (failed.get(p.key) ?? 0) < 600_000) continue;
-      try { const models = await probe(p.exe); Object.assign(now, { exe: p.exe, models, key }); return was !== now.exe + JSON.stringify(models); } catch { failed.set(p.key, Date.now()); }
+    for (const p of ahead) {
+      if (resting(p)) continue;
+      try { const models = await probe(p.exe); failed.delete(p.key); Object.assign(now, { exe: p.exe, models, key }); return was !== now.exe + JSON.stringify(models); } catch { failed.set(p.key, { at: Date.now(), n: (failed.get(p.key)?.n ?? 0) + 1 }); }
     }
     return false;
   })().finally(() => { looking = null; });

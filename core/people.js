@@ -156,4 +156,4 @@ export function drop(id, gone) {
 
 // 화면에 보낼 카드. 자리마다 정해진 도구와 쓰는 법은 보내지 않는다.
 export const cards = () => Object.values(byId).map(s => (s.gone ? { id: s.id, kind: s.kind, name: s.name, art: s.art, gone: true } : { id: s.id, kind: s.kind, art: s.art, writes: s.writes, files: s.tools.includes('read'), web: s.tools.includes('search'), ...pick(s), proof: s.proof, past: s.past.map(p => p.at), at: s.at, sure: s.sure }));
-export const seats = () => Object.entries(engines).map(([id, e]) => { const { models, why } = e.state(); return { id, name: e.title, maker: e.maker, models, why, gate: e.gate(), keys: e.keys, needs: e.needs, local: e.local, custom: e.custom, web: e.web, url: e.url ?? '' }; });
+export const seats = () => Object.entries(engines).map(([id, e]) => { const { models, why } = e.state(); return { id, name: e.title, maker: e.maker, models, why, gate: e.gate(), plan: e.plan?.() ?? null, keys: e.keys, needs: e.needs, local: e.local, custom: e.custom, web: e.web, url: e.url ?? '' }; });

@@ -21,18 +21,18 @@ async function post(to, { key, signal, body, extra = {}, spare }) {
   if (more && (res.status === 400 || res.status === 422)) { const again = await go(body); if (again.ok) { spare.add(body.model); await res.body?.cancel(); res = again; } else await again.body?.cancel(); }
   if (res.ok) return res;
   const text = await res.text().catch(() => ''), said = parse(text);
-  throw new Refused(res.status, String(said?.error?.message ?? said?.message ?? said?.error ?? text).slice(0, 400), Number(res.headers.get('retry-after')) || 0);
+  throw new Refused(res.status, [said?.error?.code, String(said?.error?.message ?? said?.message ?? said?.detail ?? said?.error ?? text)].filter(Boolean).join(' ').slice(0, 400), Number(res.headers.get('retry-after')) || 0);
 }
 
 // ---- OpenAI Responses 방식
-export async function* responses({ base, key, model, system, history, tools, effort, web, signal, spare }) {
+export async function* responses({ base, key, model, system, history, tools, effort, web, plan, signal, spare }) {
   const show = i => (isPdf(i) ? { type: 'input_file', filename: i.title ?? 'file.pdf', file_data: url(i) } : { type: 'input_image', image_url: url(i) });
   const input = history.flatMap(h => (h.role === 'user' ? [{ role: 'user', content: [...(h.images ?? []).map(show), { type: 'input_text', text: h.text }] }]
-    : h.role === 'ai' ? h.raw ?? (h.text ? [{ role: 'assistant', content: h.text }] : [])
+    : h.role === 'ai' ? h.raw?.filter(i => i.type !== 'reasoning' || i.encrypted_content) ?? (h.text ? [{ role: 'assistant', content: h.text }] : [])
       : [{ type: 'function_call_output', call_id: h.id, output: h.text || '-' }, ...(h.images?.length ? [{ role: 'user', content: h.images.map(show) }] : [])]));
   // 도구의 답이 잇따를 때는 그림을 뒤로 모은다.
   for (let n = 0; n < input.length - 1; n++) if (input[n].role === 'user' && input[n - 1]?.type === 'function_call_output' && input[n + 1].type === 'function_call_output') input.splice(n + 1, 0, ...input.splice(n, 1));
-  const res = await post(`${base}/responses`, { key, signal, spare, body: { model, instructions: system, input, store: false, stream: true, ...((tools.length || web) && { tools: [...tools.map(t => ({ type: 'function', ...t, strict: false })), ...(web ? [{ type: 'web_search' }] : [])] }) }, extra: { include: ['reasoning.encrypted_content'], ...(effort && { reasoning: { effort } }) } });
+  const res = await post(`${base}/responses`, { key, signal, spare, body: { model, instructions: system, input, store: false, stream: true, ...((tools.length || web) && { tools: [...(plan && tools.length ? [{ type: 'namespace', name: 'room', description: 'Tools of this room', tools: tools.map(t => ({ type: 'function', ...t, strict: false })) }] : tools.map(t => ({ type: 'function', ...t, strict: false }))), ...(web ? [{ type: 'web_search' }] : [])] }) }, extra: { include: ['reasoning.encrypted_content'], ...(effort && { reasoning: { effort } }) } });
   const raw = [], calls = [];
   let text = '', used = 0;
   for await (const e of events(res)) {
@@ -45,7 +45,7 @@ export async function* responses({ base, key, model, system, history, tools, eff
       if (i.type === 'function_call') calls.push({ id: i.call_id, name: i.name, args: parse(i.arguments) });
       if (i.type === 'web_search_call' && i.action) yield { web: { id: i.id, ...(i.action.url ? { tool: 'visit', input: { url: i.action.url } } : { tool: 'search', input: { query: i.action.query ?? i.action.queries?.join(', ') ?? '' } }) } };
     } else if (e.type === 'response.completed' || e.type === 'response.incomplete') used = (e.response?.usage?.input_tokens ?? 0) + (e.response?.usage?.output_tokens ?? 0);
-    else if (e.type === 'response.failed' || e.type === 'error') throw new Error(e.response?.error?.message ?? e.message ?? e.error?.message ?? 'error');
+    else if (e.type === 'response.failed' || e.type === 'error') { const x = e.response?.error ?? e.error ?? e; throw new Error([x.code, x.message].filter(Boolean).join(' ') || 'error'); }
   }
   yield { end: { text, calls, raw, used } };
 }

@@ -2,7 +2,7 @@ import { tr, place } from './lang.js';
 import * as pc from './pc.js';
 import { onRoom } from './care.js';
 import { big } from './draw.js';
-import { josa, esc, words } from './words.js';
+import { josa, esc, words, lead as lead1 } from './words.js';
 import { ic, art, face, sync, diffRows, count, tint, setSelves } from './ui.js';
 import { cheer, dress, tell as nudge } from './figure.js';
 import * as cal from './cal.js';
@@ -67,6 +67,12 @@ let hideToast;
 function toast(t, back) { const e = $('#toast'); e.textContent = t; if (back) { const b = document.createElement('button'); b.type = 'button'; b.className = 'txt'; b.textContent = tr`되돌리기`; b.onclick = () => { back(); e.hidden = true; }; e.append(b); } e.hidden = false; clearTimeout(hideToast); hideToast = setTimeout(() => (e.hidden = true), 4500); }
 const send = (t, m = {}) => (ws?.readyState === 1 ? (ws.send(JSON.stringify({ t, room: S.view, ...m })), true) : (toast(tr`연결이 끊겨 보내지 못했습니다.`), false));
 
+// ---- 쓰다 만 글. 방을 옮기거나 앱을 다시 켜도 그대로 있다. 붙인 파일은 앱이 켜져 있는 동안만 둔다.
+const unsent = (() => { try { return JSON.parse(localStorage.unsent) ?? {}; } catch { return {}; } })(), clips = new Map();
+function hold() { const t = say.value; if (t === (unsent[S.view] ?? '')) return; if (t.trim()) unsent[S.view] = t; else delete unsent[S.view]; try { localStorage.unsent = JSON.stringify(unsent); } catch {} }
+let holding; const holdLater = () => { clearTimeout(holding); holding = setTimeout(hold, 400); };
+addEventListener('pagehide', hold);
+
 // ---- 서버에서 오는 말
 function connect() {
   ws = new WebSocket(`ws://${location.host}`);
@@ -77,8 +83,8 @@ function connect() {
 const take = r => { S.rooms.set(r.id, { ...r, items: new Map(r.items.map(i => [i.id, i])), stamp: ++S.stamp }); };
 const on = {
   all(m) {
-    if (build && build !== m.build) { if (say.value) sessionStorage.say = say.value; return location.reload(); }
-    if (sessionStorage.say) { say.value ||= sessionStorage.say; delete sessionStorage.say; grow(); }
+    if (build && build !== m.build) { hold(); return location.reload(); }
+    if (!build && unsent[S.view]) { say.value ||= unsent[S.view]; grow(); }
     build = m.build;
     on.cards(m);
     S.rooms.clear();
@@ -276,7 +282,7 @@ function note(i) {
 const memo = (i, x) => document.documentElement.lang === 'ko' && x.t === 'text' && !/[가-힣]/.test(x.text) && (x !== i.parts.at(-1) || i.state === 'working');
 let cache = new WeakMap();
 function parts(r, i, lastSaved) {
-  const busy = i.state === 'working', key = `${i.id === lastSaved}${!!S.work}${r.people.length}`;
+  const busy = i.state === 'working', key = `${i.id === lastSaved}${!!S.work}${r.people.length}${r.changes?.at(-1)?.id}`;
   if (!busy && cache.get(i)?.key === key) return cache.get(i).list;
   const p = who(i.who, r), out = [], last = i.parts.at(-1);
   i.parts.forEach((x, n) => {
@@ -335,8 +341,8 @@ function askCard(r, x) {
       <details class="more"${/\.md$/i.test(x.file) && !(S.work && r.id === S.view) ? ' open' : ''}><summary>${ic("right")}${esc(x.file)}${count(x.diff)}</summary>${diffRows(x.diff)}</details>
       <div class="acts">${yes(x, r)}<button type="button" class="btn" data-say>${tr`수정 요청`}</button><button type="button" class="btn" data-no="${x.id}" data-room="${r.id}">${tr`저장 안 함`}</button></div></div>`;
   }
-  const ok = x.state === 'saved', t = { saving: tr`저장 중`, saved: tr`저장됨`, failed: tr`저장 실패, 파일이 먼저 변경됨` }[x.state] ?? tr`저장 안 함`;
-  return `<p class="done${ok ? '' : ' no'}">${ic(ok ? 'check' : x.state === 'saving' ? 'file' : 'x')}${esc(x.file)} ${t}${x.change ? `<button type="button" class="txt" data-saves="${x.change}">${tr`변경 내용`}</button>` : ''}</p>`;
+  const ok = x.state === 'saved', t = { saving: tr`저장 중`, saved: tr`저장됨`, failed: tr`저장 실패, 파일이 먼저 변경됨` }[x.state] ?? tr`저장하지 않음`;
+  return `<p class="done${ok ? '' : ' no'}">${ic(ok ? 'check' : x.state === 'saving' ? 'file' : 'x')}${esc(x.file)} ${t}${x.change ? `<button type="button" class="txt" data-saves="${x.change}">${tr`변경 내용`}</button>${x.change === r.changes?.at(-1)?.id ? `<button type="button" class="txt" data-revert="${x.change}">${tr`되돌리기`}</button>` : ''}` : ''}</p>`;
 }
 const cites = l => l.filter(Boolean).map(p => `<blockquote>${esc(p.quote)}<span class="sub">${esc(p.record)}</span></blockquote>`).join('');
 // 기록 정리가 올린 페르소나. 확정을 눌러야 사람이 된다.
@@ -379,9 +385,11 @@ function wish(row) {
 const docName = () => (S.base.folder ? `${base1(S.base.folder)}/todo.md` : ''), calTodo = () => cal.todos().filter(e => !e.done);
 const todoN = () => S.base.todo.reduce((n, g) => n + g.items.filter(i => !i.done).length, 0) + calTodo().length + S.notes.filter(n => !n.done).length;
 function now1(row, notes) {
-  const l = S.base.todo.filter(g => g.big === S.base.todo[0]?.big).flatMap(g => g.items.filter(i => !i.done)), mine = calTodo(), all = todoN(), most = 6;
-  const part = [...notes.slice(0, 2), ...mine.slice(0, l.length ? 3 : most).map(e => row(`c${e.id}`, `<div class="line"><button type="button" class="tick1" data-cal="done" data-v="${esc(e.id)}" data-on="1" aria-label="${tr`완료`}" title="${tr`완료`}">${ic('check')}</button><button type="button" class="t two2" data-cal="open" data-v="${esc(e.id)}">${esc(e.title)}</button><span class="sub">${esc(cal.calOf(e.cal)?.name ?? '')}</span></div>`))].slice(0, most);
-  return { k: 'todo', html: `<section class="sec"><h3>${tr`할 일`}<button type="button" class="icon" data-write="todo" aria-label="${tr`할 일 추가`}" title="${tr`할 일 추가`}">${ic('plus')}</button><button type="button" class="txt" data-list="todo">${all > most ? tr`전체 ${all}개` : tr`전체`}</button></h3><div class="rows"></div></section>`, kids: { '.rows': l.length || part.length ? [...part, ...l.slice(0, most - part.length).map(i => row(i.id, `<div class="line"><button type="button" class="tick1" data-done="${i.id}" aria-label="${tr`완료`}" title="${tr`완료`}">${ic('check')}</button><span class="t two2">${words1(i.text)}</span><span class="sub" title="${esc(S.base.folder)}">${esc(docName())}</span></div>`))] : [row('no', `<div class="line"><span class="t sub">${tr`없음`}</span></div>`)] } };
+  const l = S.base.todo.filter(g => g.big === S.base.todo[0]?.big).flatMap(g => g.items.filter(i => !i.done)), mine = calTodo(), all = todoN(), most = 6, few = [...notes.slice(0, 2), ...mine.slice(0, l.length ? 3 : most)].slice(0, most), docs = l.slice(0, most - few.length);
+  const from = new Set([...few.map(x => (x.k ? tr`비서` : cal.calOf(x.cal)?.name ?? '')), ...docs.map(() => docName())]), one = from.size === 1 && !few.some(x => x.k), src = (t, more = '') => (one ? '' : `<span class="sub"${more}>${esc(t)}</span>`), tick = attr => `<button type="button" class="tick1" ${attr} aria-label="${tr`완료`}" title="${tr`완료`}">${ic('check')}</button>`;
+  const todo = e => row(`c${e.id}`, `<div class="line">${tick(`data-cal="done" data-v="${esc(e.id)}" data-on="1"`)}<button type="button" class="t two2" data-cal="open" data-v="${esc(e.id)}">${esc(e.title)}</button>${src(cal.calOf(e.cal)?.name ?? '')}</div>`);
+  const doc = i => row(i.id, `<div class="line">${tick(`data-done="${i.id}"`)}<span class="t two2" title="${esc(plain(i.text))}">${words1(lead1(i.text))}</span>${src(docName(), ` title="${esc(S.base.folder)}"`)}</div>`);
+  return { k: 'todo', html: `<section class="sec"><h3>${tr`할 일`}${one ? `<span class="sub whence"${docs.length ? ` title="${esc(S.base.folder)}"` : ''}>${esc([...from][0])}</span>` : ''}<button type="button" class="icon" data-write="todo" aria-label="${tr`할 일 추가`}" title="${tr`할 일 추가`}">${ic('plus')}</button><button type="button" class="txt" data-list="todo">${all > most ? tr`전체 ${all}개` : tr`전체`}</button></h3><div class="rows"></div></section>`, kids: { '.rows': few.length || docs.length ? [...few.map(x => (x.k ? x : todo(x))), ...docs.map(doc)] : [row('no', `<div class="line"><span class="t sub">${tr`없음`}</span></div>`)] } };
 }
 // 앞으로 이레. 날짜를 누르면 그날 일정이 아래에 나온다. 다음 일정에만 남은 시간을 적는다.
 function days1() {
@@ -444,48 +452,54 @@ const start = r => [{ k: 'start', html: '<section class="rows"></section>', kids
 // ---- 입력
 function tools() {
   const r = R(), id = to(), p = id !== 'all' && who(id), busy = p && p.doing !== 'rest', a = p && asks(r).find(x => x.who === id);
-  say.placeholder = a?.t === 'question' ? tr`직접 답하기` : a ? tr`${NAME[id]}에게 수정 요청` : tr`${NAME[id]}에게 메시지`;
-  const mode = p && p.writes && p.mode !== 'default' && MODE[p.mode][0], many = r.people.length > 1;
-  sync($('#tools'), [{ k: 't', html: `<div>${many ? `<div class="aim" role="radiogroup" aria-label="${tr`받는 사람`}">${[...r.people.map(x => x.id), 'all'].map(x => `<button type="button" role="radio" data-to="${x}" aria-checked="${id === x}" aria-label="${NAME[x]}" title="${NAME[x]}">${face(x, x !== 'all' && mood(who(x)))}${id === x ? `<b>${NAME[x]}</b>` : ''}</button>`).join('')}</div>` : `<div class="aim"><span>${face(id, mood(p))}<b>${NAME[id]}</b></span></div>`}${off() ? `<button type="button" class="chip" data-act="hook">${tr`AI 연결`}</button>` : `<button type="button" class="chip" data-pop="ai" aria-expanded="${S.pop === 'ai'}" aria-label="${tr`모델`}" title="${tr`모델`}"><span class="model">${id === 'all' ? tr`개별 모델` : esc(model(p))}</span>${ic('down')}</button>`}${mode ? `<button type="button" class="chip mode" data-pop="ai" title="${tr`승인 방식`}">${ic('shield')}<span>${mode}</span></button>` : ''}</div>` }]);
+  say.placeholder = a?.t === 'question' ? tr`직접 답하기` : a ? tr`${NAME[id]}에게 수정 요청` : busy ? tr`${NAME[id]}에게 추가 지시` : tr`${NAME[id]}에게 메시지`;
+  const many = r.people.length > 1, deep = p && p.models.find(m => m.value === p.model)?.efforts.length && (DEPTH[p.effort] ?? p.effort), chip = (pop, name, body) => `<button type="button" class="chip" data-pop="${pop}" aria-expanded="${S.pop === pop}" aria-label="${name}" title="${name}">${body}</button>`;
+  sync($('#tools'), [{ k: 't', html: `<div>${many ? `<div class="aim" role="radiogroup" aria-label="${tr`받는 사람`}">${[...r.people.map(x => x.id), 'all'].map(x => `<button type="button" role="radio" data-to="${x}" aria-checked="${id === x}" aria-label="${NAME[x]}" title="${NAME[x]}">${face(x, x !== 'all' && mood(who(x)))}${id === x ? `<b>${NAME[x]}</b>` : ''}</button>`).join('')}</div>` : `<div class="aim"><span>${face(id, mood(p))}<b>${NAME[id]}</b></span></div>`}${off() ? `<button type="button" class="chip" data-act="hook">${tr`AI 연결`}</button>` : `${chip('ai', deep ? tr`모델과 추론 강도` : tr`모델`, `<span class="model">${id === 'all' ? tr`개별 모델` : esc(model(p))}</span>${deep ? `<span class="deep">${deep}</span>` : ''}${ic('down')}`)}${p?.writes ? chip('mode', tr`승인 방식`, `${ic('shield')}<span>${MODE[p.mode][0]}</span>${ic('down')}`) : ''}${p ? chip('cmd', tr`명령`, `${ic('slash')}<span>${tr`명령`}</span>`) : ''}`}</div>` }]);
   const stop = busy && !say.value.trim() && !S.clip.length && !a, b = $('#send');
-  if (b.dataset.is !== String(stop)) { b.dataset.is = stop; b.innerHTML = ic(stop ? 'stop' : 'up'); b.type = stop ? 'button' : 'submit'; b.title = b.ariaLabel = stop ? tr`멈추기` : tr`보내기`; }
+  if (b.dataset.is !== String(stop)) { b.dataset.is = stop; b.innerHTML = stop ? `${ic('stop')}<span>${tr`멈추기`}</span>` : ic('up'); b.classList.toggle('halt', stop); b.type = stop ? 'button' : 'submit'; b.ariaLabel = stop ? tr`멈추기` : tr`보내기`; b.title = stop ? 'Esc' : b.ariaLabel; }
   b.disabled = !stop && !say.value.trim() && !S.clip.length;
+  const now2 = $('#tools').firstChild.textContent + r.people.length + stop + S.at; if (now2 !== tight.was) { tight.was = now2; tight(); }
   sync($('#clip'), S.clip.map((c, n) => ({ k: c.id, html: `<figure${c.name ? ' class="doc1"' : ''}>${c.name ? `${ic('file')}<span>${esc(c.name)}</span>` : `<img src="${c.url}" alt="${tr`첨부 그림`}">`}<button type="button" data-unclip="${c.id}" aria-label="${tr`빼기`}">${ic('x')}</button></figure>` })));
 }
+// 입력 칸의 단추가 한 줄에 다 들어갈 때까지 덜 급한 글자부터 숨긴다. 이름과 언어마다 길이가 달라 폭을 재서 정한다.
+function tight() { const t = $('#tools'), row = t.firstChild; if (!row || !t.clientWidth) return; for (let n = 0; n <= 6; n++) { t.dataset.tight = n; const aim = row.querySelector('.aim'); if (row.scrollWidth <= row.clientWidth && (!aim || aim.scrollWidth <= aim.clientWidth + 1)) break; } }
+new ResizeObserver(tight).observe($('#tools')); document.fonts?.ready.then(tight);
 function grow() { say.style.height = '26px'; say.style.height = `${Math.max(26, say.scrollHeight)}px`; }
 function setPop(p) { S.pop = p; S.sel = 0; S.older = false; if (p === 'ai' || p === 'use') send('info', { who: one() }); draw(); }
 
 const commands = () => {
-  const p = to() !== 'all' && who(to()), busy = p && p.doing !== 'rest', home = S.view === 'home';
+  const p = to() !== 'all' && who(to()), busy = p && p.doing !== 'rest', r = R(), later = f => () => setTimeout(f);
   return p ? [
-    [tr`대화 요약`, '/compact', () => send('compact', { who: p.id }), busy], [tr`새 대화`, '/clear', () => send('fresh', { who: p.id }), busy],
-    ...(p.writes ? [[tr`계획 먼저`, '/plan', () => send('set', { who: p.id, mode: 'plan' })]] : []),
-    ...(!files(R()) ? [] : [[tr`변경 내역`, '/rewind', () => openWork('saves')], [tr`코드`, '/code', () => openWork('code')]]),
-    [tr`사용량`, '/usage', () => setTimeout(() => setPop('use'))], ...(items(R()).length ? [[tr`대화 내려받기`, '/export', () => download()]] : []),
-    ...(!['work', 'direct'].includes(R().kind) ? [] : [[alone(R()) ? tr`대화 보관` : tr`방 보관`, '/away', () => { const r = R(); if (send('away', { away: true })) toast(tr`${r.name} 보관됨`, () => send('away', { room: r.id, away: false })); }, working(R()).length > 0]]),
+    ...(busy ? [[tr`멈추기`, '/stop', () => send('stop', { who: p.id }), false, 'Esc']] : []),
+    [tr`새 대화`, '/clear', () => send('fresh', { who: p.id }), busy, tr`이전 대화를 기억하지 않음`, ['/new', '/reset']], [tr`대화 요약`, '/compact', () => send('compact', { who: p.id }), busy, tr`긴 대화를 줄여 이어 가기`],
+    [tr`모델`, '/model', later(() => setPop('ai')), false, model(p), ['/effort']], ...(p.writes ? [[tr`승인 방식`, '/mode', later(() => setPop('mode')), false, MODE[p.mode][0], ['/approvals', '/permissions']], [tr`계획 먼저`, '/plan', () => send('set', { who: p.id, mode: 'plan' }), p.mode === 'plan', tr`계획을 승인한 뒤 수정`]] : []),
+    ...(!files(r) ? [] : [[tr`변경 내역`, '/rewind', () => openWork('saves'), false, tr`바뀐 파일 보기, 되돌리기`, ['/diff', '/undo']], [tr`코드`, '/code', () => openWork('code'), false, tr`파일 직접 고치기`]]),
+    [tr`사용량`, '/usage', later(() => setPop('use')), false, tr`대화 길이와 한도`, ['/status', '/context', '/cost']], ...(items(r).length ? [[tr`대화 내려받기`, '/export', () => download(), false, tr`파일로 저장`]] : []),
+    ...(!['work', 'direct'].includes(r.kind) ? [] : [[alone(r) ? tr`대화 보관` : tr`방 보관`, '/away', () => { const r = R(); if (send('away', { away: true })) toast(tr`${r.name} 보관됨`, () => send('away', { room: r.id, away: false })); }, working(r).length > 0, tr`목록에서 빼고 기록은 남기기`]]),
   ] : [];
 };
-const shownCommands = () => { const q = say.value.startsWith('/') ? say.value.slice(1).trim() : ''; return commands().filter(c => !q || c[0].includes(q) || c[1].includes(q)); };
+const shownCommands = () => { const typed = say.value.startsWith('/'), q = typed ? say.value.slice(1).trim() : ''; return commands().filter(c => !q ? typed || !['/model', '/mode', '/plan'].includes(c[1]) : c[0].includes(q) || c[1].includes(q) || c[5]?.some(x => x.startsWith(`/${q}`))); };
 const shownPeople = () => { const q = say.value.match(/@(\S*)$/)?.[1] ?? ''; return [...R().people.map(p => p.id), 'all'].filter(id => NAME[id].startsWith(q)); };
 const meter = (name, r) => (r ? `<p>${name}<b>${r.used}%</b></p><div class="meter"><i style="width:${Math.min(100, r.used)}%"></i></div>${r.resets ? `<span class="sub">${tr`${when(r.resets)} 초기화`}</span>` : ''}` : '');
 function pops() {
   const r = R(), id = to(), kind = S.pop;
   let html = '';
   if (kind === 'ai') {
-    const p = id !== 'all' && who(id), now = p && p.models.find(m => m.value === p.model), five = S.use?.five, week = S.use?.week;
+    const p = id !== 'all' && who(id), now = p && p.models.find(m => m.value === p.model), seat = p && S.seats.find(s => s.id === C.get(id)?.engine), five = seat?.id === 'claude' && S.use?.five, week = seat?.id === 'claude' && S.use?.week;
     html = `<div class="pop ai" role="dialog" aria-label="${tr`쓰는 AI`}">`
       + (!p ? `<h4>${tr`모델`}</h4>${r.people.map(x => `<button type="button" class="opt" data-to="${x.id}">${face(x.id)}${NAME[x.id]}<span class="r">${esc(model(x))}</span></button>`).join('')}`
         : `<h4>${tr`모델`}</h4>${p.models.length ? p.models.filter(m => !m.older || S.older || m.value === p.model).map(m => `<button type="button" class="opt" role="radio" data-set="model" data-v="${esc(m.value)}" aria-checked="${m.value === p.model}">${esc(m.name)}${ic('check')}</button>`).join('') + (!S.older && p.models.some(m => m.older && m.value !== p.model) ? `<button type="button" class="opt" data-act="older"><span class="sub">${tr`이전 모델 보기`}</span></button>` : '') : `<p class="sub" style="padding:4px 10px">${esc(p.why || tr`불러오는 중`)}</p>`}
         ${now?.efforts.length ? `<h4>${tr`추론 강도`}<b>${DEPTH[p.effort] ?? p.effort}</b></h4><div class="steps">${now.efforts.map((e, n) => `<button type="button" data-set="effort" data-v="${e}" class="${n <= now.efforts.indexOf(p.effort) ? 'on' : ''}" aria-label="${DEPTH[e] ?? e}" title="${DEPTH[e] ?? e}"></button>`).join('')}</div>` : ''}
-        ${p.writes ? `<h4>${tr`승인 방식`}</h4>${Object.entries(MODE).map(([m, [a, b]]) => `<button type="button" class="opt" role="radio" data-set="mode" data-v="${m}" aria-checked="${m === p.mode}">${a}<span class="sub">${b}</span>${ic('check')}</button>`).join('')}` : ''}
-        <div class="foot"><span class="sub">${five || week ? [five && tr`5시간 ${five.used}%`, week && tr`이번 주 ${week.used}%`].filter(Boolean).join(', ') : ''}</span><button type="button" class="btn" data-pop="cmd">${tr`명령`}</button></div>`) + '</div>';
+        ${five || week ? `<div class="foot"><span class="sub">${[five && tr`5시간 ${five.used}%`, week && tr`이번 주 ${week.used}%`].filter(Boolean).join(', ')}</span><button type="button" class="btn" data-pop="use">${tr`사용량`}</button></div>` : seat?.gate === 'plan' && seat.plan.usage ? `<div class="foot"><span class="sub">${tr`${esc(seat.name)} 계정 사용 중`}</span><a class="btn" href="${esc(seat.plan.usage)}" target="_blank" rel="noreferrer">${tr`사용량 관리`}</a></div>` : ''}`) + '</div>';
+  } else if (kind === 'mode' && id !== 'all' && who(id)?.writes) {
+    html = `<div class="pop mode" role="dialog" aria-label="${tr`승인 방식`}">${Object.entries(MODE).map(([m, [a, b]]) => `<button type="button" class="opt" role="radio" data-set="mode" data-v="${m}" aria-checked="${m === who(id).mode}"><span class="two3">${a}<small>${b}</small></span>${ic('check')}</button>`).join('')}</div>`;
   } else if (kind === 'cmd') {
-    html = `<div class="pop cmd" role="dialog" aria-label="${tr`명령`}">${shownCommands().map((c, n, l) => `<button type="button" class="opt${!c[3] && l.slice(0, n).filter(x => !x[3]).length === S.sel ? ' sel' : ''}" data-c="${c[1]}"${c[3] ? ' disabled' : ''}>${c[0]}<code>${c[1]}</code></button>`).join('') || `<h4>${tr`결과 없음`}</h4>`}</div>`;
+    html = `<div class="pop cmd" role="dialog" aria-label="${tr`명령`}">${shownCommands().map((c, n, l) => `<button type="button" class="opt${!c[3] && l.slice(0, n).filter(x => !x[3]).length === S.sel ? ' sel' : ''}" data-c="${c[1]}"${c[3] ? ' disabled' : ''}><span>${c[0]}</span><small>${esc(c[4] ?? '')}</small><code>${c[1]}</code></button>`).join('') || `<h4>${tr`결과 없음`}</h4>`}</div>`;
   } else if (kind === 'at') {
     html = `<div class="pop at" role="dialog" aria-label="${tr`부를 사람`}">${shownPeople().map((x, n) => `<button type="button" class="opt${n === S.sel ? ' sel' : ''}" data-at="${x}">${face(x)}${NAME[x]}</button>`).join('') || `<h4>${tr`결과 없음`}</h4>`}</div>`;
   } else if (kind === 'use') {
     const i = S.info[`${r.id}/${one()}`];
-    html = `<div class="pop use" role="dialog" aria-label="${tr`사용량`}"><h3>${tr`사용량`}</h3>${i ? meter(tr`${NAME[one()]}의 대화 길이`, i.memory == null ? null : { used: i.memory }) + meter(tr`5시간 한도`, S.use?.five) + meter(tr`이번 주`, S.use?.week) : `<p class="sub">${tr`불러오는 중`}</p>`}</div>`;
+    html = `<div class="pop use" role="dialog" aria-label="${tr`사용량`}"><h3>${tr`사용량`}</h3>${i ? meter(tr`${NAME[one()]}의 대화 길이`, i.memory == null ? null : { used: i.memory }) + (C.get(one())?.engine === 'claude' ? meter(tr`5시간 한도`, S.use?.five) + meter(tr`이번 주`, S.use?.week) : '') : `<p class="sub">${tr`불러오는 중`}</p>`}</div>`;
   }
   sync($('#pop'), html ? [{ k: kind, html }] : []);
   const off = r.kind === 'work' ? folk('staff', 'critic').map(c => c.id).filter(x => !who(x)) : [], fixed = r.kind !== 'work';
@@ -505,6 +519,7 @@ function submit() {
   for (const p of to() === 'all' ? r.people : [{ id: to() }]) nudge(art(p.id), 'send');
   say.value = '';
   S.clip = [];
+  hold();
   S.pop = null;
   stick = true;
   grow();
@@ -513,7 +528,7 @@ function submit() {
 $('#box').addEventListener('submit', e => { e.preventDefault(); submit(); });
 $('#send').addEventListener('click', e => { if (e.currentTarget.type === 'button') send('stop', { who: to() }); });
 say.addEventListener('input', () => {
-  grow();
+  grow(); holdLater();
   for (const p of to() === 'all' ? R().people : [{ id: to() }]) nudge(art(p.id), 'type');
   const v = say.value, p = /^\/\S*$/.test(v) && to() !== 'all' ? 'cmd' : /(^|\s)@\S*$/.test(v) && R().people.length > 1 ? 'at' : null;
   if (p !== S.pop) S.sel = 0;
@@ -559,18 +574,19 @@ for (const t of ['dragover', 'dragleave', 'drop']) addEventListener(t, e => { if
 // 페이지가 있는 방은 결과를 옆에 펼쳐 둔다. 한 번 닫으면 다시 열 때까지 닫아 둔다.
 const beside = r => (work0(r) && innerWidth > 860 && !localStorage.shut && (r.kind === 'mirror' || pageOf(r) || docs(r).length || asks(r).some(a => a.made)) ? work0(r) : null);
 // 주소 끝의 이름으로 자리를 연다. 알림, 위젯, 구슬이 쓴다.
-function jump() { const h = location.hash.slice(1); if (!h || !S.rooms.size) return; history.replaceState(null, '', '/'); if (h === 'find') { if (!$('#find').open) act.find(); return; } on.goto(['keep', 'use', 'disk', 'apps', 'net', 'dev', 'sess'].includes(h) ? { pc: h } : h === 'todo' ? { list: h } : h.startsWith('room-') ? { go: h.slice(5) } : ['cal', 'set'].includes(h) ? { at: h } : { go: 'home' }); draw(); }
+function jump() { const h = location.hash.slice(1); if (!h || !S.rooms.size) return; history.replaceState(null, '', '/'); if (document.activeElement?.id === h) document.activeElement.blur(); if (h === 'find') { if (!$('#find').open) act.find(); return; } on.goto(['keep', 'use', 'disk', 'apps', 'net', 'dev', 'sess'].includes(h) ? { pc: h } : h === 'todo' ? { list: h } : h.startsWith('room-') ? { go: h.slice(5) } : ['cal', 'set'].includes(h) ? { at: h } : { go: 'home' }); draw(); }
 addEventListener('hashchange', jump);
 const home1 = () => { S.folk = S.pop = S.menu = null; S.pc = S.list = S.at = ''; body.classList.remove('listing'); };
 function go(id) {
   const moved = S.view !== id;
+  if (moved) { hold(); clips.set(S.view, S.clip); }
   home1();
   saw();
   S.view = id;
   saw(id);
   S.pop = null;
   body.classList.remove('listing');
-  if (moved) { S.code = {}; S.clip = []; say.value = ''; grow(); S.work = beside(R()); unpin(); for (const f of $$('#site iframe')) f.remove(); }
+  if (moved) { S.code = {}; S.clip = clips.get(id) ?? []; say.value = unsent[id] ?? ''; grow(); S.work = beside(R()); unpin(); for (const f of $$('#site iframe')) f.remove(); }
   stick = id !== 'home';
   S.place = true;
   draw();
@@ -593,7 +609,7 @@ const act = {
   toggle() { if (S.work) act.shut(); else openWork(work0(R())); }, shut() { S.work = null; localStorage.shut = 1; unpin(); },
   ring: () => set.set('ring', !set.state.likes.ring), refill: () => send('refill'),
   link() { S.linking = true; $('#pick').showModal(); send('browse', { dir: S.base.folder }); }, unlink() { send('link', { dir: '' }); },
-  unpick() { $('#pick').close(); S.linking = false; }, picked() { const d = S.pick.dir; if (S.linking) send('link', { dir: d }); else { S.where = d; named(d); wherePick(); } act.unpick(); },
+  unpick() { $('#pick').close(); S.linking = false; }, picked() { const d = S.pick.dir; if (S.linking === 'cal') set.shelf(d); else if (S.linking) send('link', { dir: d }); else { S.where = d; named(d); wherePick(); } act.unpick(); },
   files() { S.finding = 'file'; act.find(); },
   make() { const some1 = usual(); S.where = null; send('browse', { dir: '' }); wherePick(); $('#make .cast').innerHTML = ['staff', 'critic'].map(kind => `<h4>${KIND[kind]}</h4>${folk(kind).map(({ id: k }) => `<button type="button" data-cast="${k}" aria-pressed="${some1.includes(k)}">${face(k)}<span><b>${NAME[k]}</b><span class="sub">${about(k)}</span></span><span class="tick">${ic('check')}</span></button>`).join('')}`).join(''); $('#make input').value = ''; $('#make').showModal(); }, cancel() { $('#make').close(); },
   record() { S.paste = []; const d = $('#record'), seat = S.seats.find(s => s.id === C.get('mirror').engine); for (const f of $$('input, textarea', d)) f.value = ''; $('.list', d).innerHTML = ''; $('.agree', d).textContent = tr`추가한 글은 모두 ${seat.maker}의 ${seat.name}로 전송됩니다. 직원과 비서에게는 보이지 않습니다.`; d.showModal(); }, unrecord() { $('#record').close(); }, pickText() { $('#record [type=file]').click(); },
@@ -643,7 +659,7 @@ document.addEventListener('click', e => {
   else if (d.to) { S.to[S.view] = d.to; if (d.to !== 'all') send('info', { who: d.to }); if (!b.closest('#pop')) say.focus(); }
   else if (d.set) send('set', { who: to(), [d.set]: d.v });
   else if (d.at && b.closest('#pop')) { say.value = say.value.replace(/@\S*$/, ''); S.to[S.view] = d.at; S.pop = null; grow(); say.focus(); }
-  else if (d.c) { const c = commands().find(x => x[1] === d.c); if (say.value.startsWith('/')) say.value = ''; S.pop = null; grow(); c[2](); say.focus(); }
+  else if (d.c) { const c = commands().find(x => x[1] === d.c); if (say.value.startsWith('/')) say.value = ''; S.pop = null; if (S.at || S.list || S.pc || S.folk !== null) home1(); grow(); c[2](); say.focus(); }
   else if (d.yes) send('answer', { room, id: d.yes, ok: true, rest: 'rest' in d });
   else if (d.no) send('answer', { room, id: d.no, ok: false });
   else if (d.stop) send('stop', { room, who: d.stop });
@@ -781,7 +797,7 @@ $('#find').addEventListener('keydown', e => {
 });
 $('#find').addEventListener('close', () => { S.finding = ''; });
 cal.wire({ send: (t, m) => ws?.readyState === 1 && ws.send(JSON.stringify({ t, ...m })), toast, draw, extra: (a, b) => S.notes.filter(n => n.at >= a && n.at < b && !n.done).map(n => ({ id: n.id, note1: true, kind: 'todo', title: n.text, at: n.at, end: n.at, all: false, day: cal.ymd(n.at), last: cal.ymd(n.at), done: false, color: '#1b1c20' })) });
-set.wire({ send: (t, m) => ws?.readyState === 1 && ws.send(JSON.stringify({ t, ...m })), toast, draw, wear: () => S.wear.all }); cal.hands($('#cal')); set.hands($('#set')); new ResizeObserver(() => S.at === 'cal' && draw()).observe($('#cal'));
+set.wire({ send: (t, m) => ws?.readyState === 1 && ws.send(JSON.stringify({ t, ...m })), toast, draw, folder: () => { S.linking = 'cal'; $('#pick').showModal(); send('browse', { dir: '' }); }, wear: () => S.wear.all }); cal.hands($('#cal')); set.hands($('#set')); new ResizeObserver(() => S.at === 'cal' && draw()).observe($('#cal'));
 for (const id of ['#find', '#make', '#record', '#write']) $(id).addEventListener('click', e => { if (e.target === e.currentTarget || e.target.closest('.opt')) e.currentTarget.close(); });
 onRoom(p => { act.make(); S.where = p; named(p); wherePick(); });
 $('#make form').addEventListener('submit', e => { e.preventDefault(); const cast = $$('#make [data-cast][aria-pressed=true]').map(b => b.dataset.cast); if (!cast.length) return toast(tr`한 명 이상 선택하세요.`); if (send('make', { name: $('#make input').value, team: cast, folder: S.where ?? '' })) $('#make').close(); });
@@ -895,7 +911,7 @@ function lists() {
   const todo = S.list === 'todo', B = S.base, q = S.q.toLowerCase(), hit = (...t) => !q || t.some(x => x.toLowerCase().includes(q));
   sync($('#head'), [{ k: 'list', html: `<div><h1>${tr`할 일과 결정`}</h1><div class="end">${B.folder ? `<button type="button" class="tree" data-act="link" title="${esc(B.folder)}">${ic('folder')}<span>${tr`문서 폴더`}</span></button>` : ''}<div class="seg" role="group" aria-label="${tr`보기`}"><button type="button" data-list="todo" aria-pressed="${todo}">${tr`할 일`}</button><button type="button" data-list="done" aria-pressed="${!todo}">${tr`결정`}</button></div></div></div>` }]);
   if (!B.folder && !todo) return sync($('#lists'), [{ k: 'none', html: `<div class="empty1"><p>${tr`decisions.md가 있는 폴더를 연결합니다.`}<br>${tr`파일이 없으면 처음 적을 때 만듭니다.`}</p><button type="button" class="btn pri" data-act="link">${tr`폴더 연결`}</button></div>` }]);
-  const bar = { k: 'bar', html: `<div class="bar3"><label>${ic('search')}<input data-q placeholder="${tr`찾기`}" autocomplete="off"></label><button type="button" class="btn pri" data-write="${todo ? 'todo' : 'decide'}">${ic('plus')}${todo ? tr`할 일` : tr`결정`}</button></div>` };
+  const bar = { k: 'bar', html: `<div class="bar3"><label>${ic('search')}<input data-q placeholder="${tr`찾기`}" autocomplete="off"></label><button type="button" class="btn pri" data-write="${todo ? 'todo' : 'decide'}">${ic('plus')}${tr`추가`}</button></div>` };
   const none = l => (l.length ? l : [{ k: 'no', html: `<p class="sub">${q ? tr`결과 없음` : tr`없음`}</p>` }]);
   if (todo) return todos1(hit, bar, none);
   const l = B.decisions.filter(d => hit(d.what, d.quote, d.note, d.by)), days = [...new Set(l.map(d => d.date))];
