@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,interactive-widget=resizes-content">
+<meta name="theme-color" content="#f1f1f4">
+<title>Taveuni</title>
+<meta name="application-name" content="Taveuni">
+<link rel="icon" href="/icon.png">
+<link rel="stylesheet" href="/style.css">
+<script type="module" src="/app.js"></script>
+</head>
+<body>
+<aside class="side" aria-label="방 목록">
+  <button type="button" class="find" data-act="find" data-i="search"><span>찾기</span><kbd>Ctrl K</kbd></button>
+  <button type="button" class="find" id="todo" data-list="todo" data-i="list"><span>할 일과 결정</span></button>
+  <button type="button" class="find" id="who" data-folk="" data-i="all"><span>사람</span></button>
+  <button type="button" class="find" id="mypc" data-pc="" data-i="desk"><span>이 컴퓨터</span><b hidden></b></button>
+  <nav id="nav"></nav>
+</aside>
+<main class="main" id="main">
+  <header class="top"><button type="button" class="icon back" data-act="list" aria-label="방 목록" data-i="left"></button><div id="head"></div><div id="den"></div></header>
+  <p id="off" role="alert" hidden>연결이 끊겼습니다. 앱을 다시 열면 이어집니다.</p>
+  <div class="scroll" id="scroll" tabindex="-1"><div class="col past" id="past"></div><div class="col" id="talk" role="log"></div></div>
+  <div class="scroll" id="folk" tabindex="-1" hidden><div class="col" id="cards"></div></div>
+  <div class="scroll" id="list" tabindex="-1" hidden><div class="col" id="lists"></div></div>
+  <div class="scroll" id="pc" tabindex="-1" hidden></div>
+  <div class="write"><button type="button" class="down" id="down" data-act="down" data-i="down" hidden><span></span></button><div id="pop"></div>
+    <form class="box" id="box">
+      <div id="clip"></div>
+      <textarea id="say" rows="1" maxlength="20000" aria-label="메시지"></textarea>
+      <div class="tools"><button type="button" class="icon" data-act="attach" aria-label="첨부" title="첨부" data-i="plus"></button><div id="tools"></div><button class="send" id="send"></button></div>
+      <input type="file" id="file" accept="image/*,.pdf,.docx,.pptx,.xlsx,.hwpx,.txt,.md,.csv,.tsv,.json,.html,.css,.js,.ts,.py,.sql,.xml,.yml,.yaml,.log" multiple hidden>
+    </form></div>
+</main>
+<section class="work" id="work" aria-label="작업" hidden>
+  <div class="grip" id="grip" role="separator" aria-orientation="vertical" aria-label="작업 화면 폭" tabindex="0"></div>
+  <header class="top"><div class="tabs" role="tablist" id="tabs">
+    <button type="button" role="tab" data-open="see">결과</button><button type="button" role="tab" data-open="code">코드</button><button type="button" role="tab" data-open="saves">변경 내역</button><button type="button" role="tab" data-open="records">기록</button></div>
+    <button type="button" class="icon" data-act="shut" aria-label="작업 화면 닫기" title="작업 화면 닫기" data-i="x"></button></header>
+  <div class="pane see" data-pane="see"><div class="below" id="below"></div><div class="canvas"><div class="site" id="site"></div><article class="doc bub" id="doc" tabindex="0" hidden></article></div></div>
+  <div class="pane code" data-pane="code"><div class="below" id="codebar"></div><div class="edit" id="edit"><div><pre id="nums" aria-hidden="true"></pre></div><div class="sheet"><pre id="tint" aria-hidden="true"></pre><textarea id="source" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="코드"></textarea></div></div></div>
+  <div class="pane" data-pane="saves" id="saves"></div>
+  <div class="pane" data-pane="records"><div class="below"><div><button type="button" class="btn" data-act="record">기록 추가</button></div></div><div id="records"></div></div>
+  <div class="bar" id="bar"></div>
+</section>
+<dialog id="find" aria-label="찾기"><input aria-label="찾기" placeholder="방, 대화, 명령" autocomplete="off"><div class="list"></div></dialog>
+<dialog id="make" aria-label="새 방"><form><input aria-label="방 이름" placeholder="방 이름" autocomplete="off" maxlength="40" required><div class="where" id="where"></div><div class="cast"></div><div class="foot"><span class="sub"></span><button type="button" class="btn" data-act="cancel">취소</button><button class="btn pri">만들기</button></div></form></dialog>
+<dialog id="record" aria-label="기록 추가"><form><input aria-label="기록 이름" placeholder="기록 이름" autocomplete="off" maxlength="80"><textarea aria-label="내용" placeholder="내용 붙여 넣기"></textarea><div class="list"></div><button type="button" class="btn" data-act="pickText">파일 선택</button><input type="file" accept=".txt,.md,.markdown,.csv,.json,text/plain" multiple hidden><p class="agree"></p><div class="foot"><span class="sub"></span><button type="button" class="btn" data-act="unrecord">취소</button><button class="btn pri">동의하고 추가</button></div></form></dialog>
+<dialog id="pick" aria-label="폴더 선택"><div class="path"></div><div class="list"></div><div class="foot"><span class="sub"></span><button type="button" class="btn" data-act="unpick">취소</button><button type="button" class="btn pri" data-act="picked">선택</button></div></dialog>
+<dialog id="write" aria-label="입력"><form></form></dialog>
+<dialog id="link" aria-label="연결"><form></form></dialog>
+<dialog id="sure" aria-label="확인"></dialog>
+<div id="menu" class="float" role="menu" hidden></div>
+<div id="toast" class="toast" role="status" hidden></div>
+<div id="tip" role="tooltip" hidden></div>
+</body>
+</html>

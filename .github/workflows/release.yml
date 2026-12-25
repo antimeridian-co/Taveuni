@@ -1,0 +1,35 @@
+# v로 시작하는 태그를 올리면 파일을 만들어 시험하고 릴리스 초안에 붙인다.
+name: release
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  pack:
+    strategy:
+      matrix:
+        include:
+          - { os: windows-latest, target: win-x64 }
+          - { os: macos-latest, target: mac-arm64 }
+          - { os: macos-15-intel, target: mac-x64 }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci --omit=optional --ignore-scripts
+      - run: node build/pack.mjs ${{ matrix.target }}
+      - run: node build/try.mjs ${{ matrix.target }}
+      - uses: actions/upload-artifact@v4
+        with: { name: '${{ matrix.target }}', path: 'out/Taveuni-*', if-no-files-found: error }
+  release:
+    needs: pack
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: files, merge-multiple: true }
+      - run: gh release create "$GITHUB_REF_NAME" files/* --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --notes "" --draft
+        env: { GH_TOKEN: '${{ github.token }}' }

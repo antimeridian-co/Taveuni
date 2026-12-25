@@ -1,0 +1,11 @@
+# 대화, 설정, 키, 내 폴더
+data/
+rooms/
+
+node_modules/
+out/
+watch/meter.exe
+care/care.exe
+
+# 캐릭터를 그리는 원본
+art/
