@@ -6,24 +6,23 @@ import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { csc, tools } from './win-tools.mjs';
+import { csc, face, tools } from './win-tools.mjs';
 
 const NODE = 'v22.20.0', NAME = 'Taveuni';
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url))), here = path.join(root, 'build'), out = path.join(root, 'out');
 const target = process.argv[2], [os, arch] = String(target).split('-'), { version } = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
 if (!['win-x64', 'mac-arm64', 'mac-x64'].includes(target)) { console.error('win-x64, mac-arm64, mac-x64 가운데 하나를 적으세요.'); process.exit(1); }
-const given = process.argv.find(a => a.startsWith('--node='))?.slice(7), file = more => path.join(out, `Taveuni-${version}-${os === 'win' ? 'windows' : 'mac'}-${arch}${more}`);
+const given = process.argv.find(a => a.startsWith('--node='))?.slice(7), file = more => path.join(out, `Taveuni-${os === 'win' ? 'windows-x64' : `mac-${arch === 'x64' ? 'x86_64' : arch}`}${more}`); // 이름에 버전을 넣지 않아야 늘 같은 주소로 받는다
 const run = (cmd, ...args) => execFileSync(cmd, args, { stdio: ['ignore', 'inherit', 'inherit'] });
 const stage = path.join(out, target);
 fs.rmSync(stage, { recursive: true, force: true });
 fs.mkdirSync(stage, { recursive: true });
 
 // 앱에 넣는 것만 고른다. 대화와 설정이 든 data, rooms는 넣지 않는다.
-const FILES = ['base.js', 'desk.js', 'files.js', 'hands.js', 'papers.js', 'pen.js', 'people.js', 'places.js', 'room.js', 'self.js', 'server.js', 'setup.js', 'staff.js', 'engines', 'watch', 'care', 'public', 'package.json', 'package-lock.json', 'LICENSE', 'node_modules/ws', 'node_modules/zod'];
+const FILES = ['server.js', 'core', 'cal', 'engines', 'watch', 'care', 'shell', 'public', 'package.json', 'package-lock.json', 'LICENSE', 'node_modules/ws', 'node_modules/zod'];
 function put(to) {
-  const skip = /[\\/]zod[\\/]src([\\/]|$)|\.d\.[cm]?ts$|\.map$/; // 실행에 쓰지 않는 파일
+  const skip = /[\\/]zod[\\/]src([\\/]|$)|\.d\.[cm]?ts$|\.map$|\.(cs|swift|exe)$/; // 실행에 쓰지 않는 파일
   for (const f of FILES) fs.cpSync(path.join(root, f), path.join(to, f), { recursive: true, filter: x => !skip.test(x) });
-  for (const f of ['watch/meter.exe', 'watch/meter.cs', 'care/care.exe', 'care/care.cs']) fs.rmSync(path.join(to, f), { force: true });
 }
 
 // Node는 nodejs.org에서 받고, 함께 올라온 지문과 맞는지 본다.
@@ -46,32 +45,50 @@ async function node(to) {
 }
 
 if (os === 'win') {
-  const app = path.join(stage, NAME), build = (to, from, ...more) => csc(to, path.join(here, from), ...more);
+  const app = path.join(stage, NAME);
   put(path.join(app, 'app'));
   await node(path.join(app, 'node.exe'));
   tools(path.join(app, 'app'));
   fs.mkdirSync(path.join(app, 'app/build'));
   fs.copyFileSync(path.join(here, 'icon.ico'), path.join(app, 'app/build/icon.ico'));
-  build(path.join(app, `${NAME}.exe`), 'win-open.cs', '/target:winexe', `/win32icon:${path.join(here, 'icon.ico')}`, '/r:System.Windows.Forms.dll');
+  face(path.join(app, `${NAME}.exe`));
   fs.rmSync(file('.zip'), { force: true });
   run('C:/Windows/System32/tar.exe', '-a', '-cf', file('.zip'), '-C', stage, NAME);
-  build(file('-setup.exe'), 'win-setup.cs', '/target:winexe', `/win32icon:${path.join(here, 'icon.ico')}`, '/r:System.Windows.Forms.dll', '/r:System.IO.Compression.dll', '/r:System.IO.Compression.FileSystem.dll', `/resource:${file('.zip')},app.zip`);
+  csc(file('-setup.exe'), path.join(here, 'win-setup.cs'), '/target:winexe', `/win32icon:${path.join(here, 'icon.ico')}`, '/r:System.Core.dll', '/r:Microsoft.CSharp.dll', '/r:System.Windows.Forms.dll', '/r:System.IO.Compression.dll', '/r:System.IO.Compression.FileSystem.dll', `/resource:${file('.zip')},app.zip`);
 } else {
   const app = path.join(stage, `${NAME}.app`), inside = path.join(app, 'Contents');
   put(path.join(inside, 'Resources/app'));
   await node(path.join(inside, 'Resources/node'));
   fs.copyFileSync(path.join(here, 'icon.icns'), path.join(inside, 'Resources/icon.icns'));
   fs.mkdirSync(path.join(inside, 'MacOS'));
-  fs.copyFileSync(path.join(here, 'mac-open.sh'), path.join(inside, 'MacOS/open'));
-  fs.chmodSync(path.join(inside, 'MacOS/open'), 0o755);
-  const list = { CFBundleName: 'Taveuni', CFBundleDisplayName: 'Taveuni', CFBundleIdentifier: 'io.github.kwanuph.taveuni', CFBundleVersion: version, CFBundleShortVersionString: version, CFBundlePackageType: 'APPL', CFBundleExecutable: 'open', CFBundleIconFile: 'icon', LSMinimumSystemVersion: '13.5', ...Object.fromEntries(['Desktop', 'Documents', 'Downloads'].map(k => [`NS${k}FolderUsageDescription`, '폴더 크기를 재고, 연결한 프로젝트의 파일을 읽습니다.'])), NSAppleEventsUsageDescription: '고른 프로그램을 끄고 파일을 휴지통으로 보냅니다.' };
+  run('swiftc', '-O', '-swift-version', '5', '-target', `${arch === 'x64' ? 'x86_64' : 'arm64'}-apple-macosx13.5`, path.join(root, 'shell/mac.swift'), '-o', path.join(inside, 'MacOS', NAME));
+  const why = (read, send) => ({ ...Object.fromEntries(['Desktop', 'Documents', 'Downloads'].map(k => [`NS${k}FolderUsageDescription`, read])), NSAppleEventsUsageDescription: send });
+  fs.mkdirSync(path.join(inside, 'Resources/en.lproj')); // 권한을 물을 때 맥이 보이는 까닭
+  const asks = {
+    ko: ['폴더 크기를 재고, 연결한 프로젝트의 파일을 읽습니다.', '고른 프로그램을 끄고 파일을 휴지통으로 보냅니다.'],
+    ja: ['フォルダのサイズを測り、接続したプロジェクトのファイルを読み込みます。', '選んだアプリを終了し、ファイルをゴミ箱に移動します。'],
+    'zh-Hans': ['计算文件夹大小，并读取已连接项目中的文件。', '退出你选择的 App，并将文件移到废纸篓。'],
+    es: ['Mide el tamaño de las carpetas y lee los archivos de los proyectos que conectas.', 'Cierra las apps que eliges y mueve archivos a la papelera.'],
+    fr: ['Mesure la taille des dossiers et lit les fichiers des projets connectés.', 'Quitte les apps choisies et place des fichiers dans la corbeille.'],
+    de: ['Misst Ordnergrößen und liest Dateien in verbundenen Projekten.', 'Beendet ausgewählte Apps und legt Dateien in den Papierkorb.'],
+    'pt-BR': ['Mede o tamanho das pastas e lê arquivos dos projetos conectados.', 'Encerra os apps escolhidos e move arquivos para o Lixo.'],
+  };
+  for (const [l, a] of Object.entries(asks)) { fs.mkdirSync(path.join(inside, `Resources/${l}.lproj`)); fs.writeFileSync(path.join(inside, `Resources/${l}.lproj/InfoPlist.strings`), Object.entries(why(...a)).map(([k, v]) => `"${k}" = "${v}";\n`).join('')); }
+  const list = { CFBundleName: 'Taveuni', CFBundleDisplayName: 'Taveuni', CFBundleIdentifier: 'io.github.kwanuph.taveuni', CFBundleVersion: version, CFBundleShortVersionString: version, CFBundlePackageType: 'APPL', CFBundleExecutable: NAME, CFBundleIconFile: 'icon', CFBundleDevelopmentRegion: 'en', LSMinimumSystemVersion: '13.5', ...why('Measures folder sizes and reads files in projects you connect.', 'Quits the apps you choose and moves files to the Trash.') };
   fs.writeFileSync(path.join(inside, 'Info.plist'), `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0"><dict>\n${Object.entries(list).map(([k, v]) => `<key>${k}</key><string>${v}</string>`).join('\n')}\n<key>LSUIElement</key><true/>\n<key>NSHighResolutionCapable</key><true/>\n</dict></plist>\n`);
   if (process.platform === 'darwin') {
-    run('codesign', '--force', '--deep', '--sign', '-', app);
     for (const f of ['.zip', '.dmg']) fs.rmSync(file(f), { force: true });
-    run('ditto', '-c', '-k', '--keepParent', app, file('.zip'));
+    const zip = () => run('ditto', '-c', '-k', '--keepParent', app, file('.zip')), id = process.env.APPLE_SIGN; // 개발자 인증서가 있으면 그것으로 서명하고 애플의 확인을 받는다. 그래야 처음 열 때 막히지 않는다.
+    if (id) {
+      const jit = path.join(out, 'node.plist'), sign = (...a) => run('codesign', '--force', '--timestamp', '--options', 'runtime', '--sign', id, ...a);
+      fs.writeFileSync(jit, '<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0"><dict><key>com.apple.security.cs.allow-jit</key><true/><key>com.apple.security.cs.allow-unsigned-executable-memory</key><true/></dict></plist>\n');
+      sign('--entitlements', jit, path.join(inside, 'Resources/node')); sign(app); zip();
+      run('xcrun', 'notarytool', 'submit', file('.zip'), '--wait', '--key', process.env.APPLE_KEY, '--key-id', process.env.APPLE_KEY_ID, '--issuer', process.env.APPLE_ISSUER);
+      run('xcrun', 'stapler', 'staple', app); fs.rmSync(file('.zip'));
+    } else run('codesign', '--force', '--deep', '--sign', '-', app);
+    zip();
     fs.symlinkSync('/Applications', path.join(stage, 'Applications'));
-    run('hdiutil', 'create', '-volname', 'Taveuni', '-srcfolder', stage, '-ov', '-format', 'UDZO', file('.dmg'));
+    for (let n = 1; ; n++) try { run('hdiutil', 'create', '-volname', 'Taveuni', '-srcfolder', stage, '-ov', '-format', 'UDZO', file('.dmg')); break; } catch (e) { if (n === 5) throw e; await new Promise(r => setTimeout(r, 4000)); } // 맥이 폴더를 훑는 중이면 바쁘다며 실패한다
   }
 }
 for (const f of fs.readdirSync(out).filter(f => f.startsWith('Taveuni-'))) console.log(f, `${(fs.statSync(path.join(out, f)).size / 1e6).toFixed(1)}MB`);

@@ -1,10 +1,11 @@
 // 방이 일하는 폴더의 파일: 바깥으로 나가지 못하게 막고, 저장할 때마다 이전 내용을 남긴다.
+import { tr } from '../public/lang.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { GIT } from './setup.js';
-import { josa } from './public/words.js';
+import { josa } from '../public/words.js';
 
 const TEXT = new Set(('.html .htm .css .scss .less .js .mjs .cjs .ts .tsx .jsx .vue .svelte .astro .json .jsonc .svg .md .mdx .txt .csv .tsv .xml .yml .yaml .toml .ini .cfg .conf .properties .gradle .plist .entitlements .strings .py .pyi .ipynb .java .kt .kts .swift .m .mm .c .cc .cpp .h .hpp .cs .csproj .sln .rs .go .rb .php .lua .luau .sql .sh .bash .ps1 .bat .cmd .r .dart .gd .shader .hlsl .glsl .tex .bib .graphql .proto .log').split(' '));
 const NAMED = /(^|\/)(Makefile|Dockerfile|LICENSE|NOTICE|Gemfile|Podfile|Procfile)$/;
@@ -101,23 +102,23 @@ export class Files {
   // 직원에게 파일을 보인다. 사진은 사진으로 보인다.
   show(file) {
     const at = this.inside(file), type = at && typeOf(at.rel), size = at && fs.statSync(at.abs, { throwIfNoEntry: false })?.size;
-    if (size === undefined || size === null) throw new Error(`${file} 파일이 없다. ${this.list().length > 200 ? 'find로 이름을 찾는다.' : `있는 파일: ${this.list().map(f => f.file).join(', ') || '없음'}`}`);
+    if (size === undefined || size === null) throw new Error(tr`${file} 파일이 없다. ${this.list().length > 200 ? tr`find로 이름을 찾는다.` : tr`있는 파일: ${this.list().map(f => f.file).join(', ') || tr`없음`}`}`);
     if (/^image\/(png|jpeg|gif|webp)$/.test(type)) {
-      if (size > 4_500_000) throw new Error('사진이 너무 커서 볼 수 없다.');
+      if (size > 4_500_000) throw new Error(tr`사진이 너무 커서 볼 수 없다.`);
       return { text: at.rel, images: [{ type, data: fs.readFileSync(at.abs).toString('base64') }] };
     }
-    if (!isText(at.rel)) throw new Error('글이나 사진이 아니라서 읽을 수 없다.');
-    if (size > 8_000_000) throw new Error('파일이 너무 커서 읽을 수 없다. find로 필요한 줄을 찾는다.');
+    if (!isText(at.rel)) throw new Error(tr`글이나 사진이 아니라서 읽을 수 없다.`);
+    if (size > 8_000_000) throw new Error(tr`파일이 너무 커서 읽을 수 없다. find로 필요한 줄을 찾는다.`);
     const text = this.read(at.rel);
-    return { text: text.length > 200_000 ? `${text.slice(0, 200_000)}\n(뒤가 더 있다)` : text || '(빈 파일)' };
+    return { text: text.length > 200_000 ? tr`${text.slice(0, 200_000)}\n(뒤가 더 있다)` : text || tr`(빈 파일)` };
   }
   // 글을 주면 그 글이 있는 줄을, 주지 않으면 파일 이름을 모두 꼽는다.
   async find(text, name) {
     const part = name?.toLowerCase(), all = this.list().filter(f => !part || f.file.toLowerCase().includes(part));
-    if (!text) return all.length > 1500 ? `파일이 ${all.length}개라 폴더만 보인다. name에 폴더나 파일 이름을 넣어 좁힌다.\n${[...all.reduce((m, f) => { const d = f.file.split('/').slice(0, -1).slice(0, 2).join('/') || '(맨 위)'; return m.set(d, (m.get(d) ?? 0) + 1); }, new Map())].map(([d, n]) => `${d} (${n})`).slice(0, 300).join('\n')}` : all.map(f => f.file).join('\n') || (this.ready ? '맞는 파일이 없다.' : '아직 목록을 훑는 중이다. 잠시 뒤에 다시 찾는다.');
+    if (!text) return all.length > 1500 ? tr`파일이 ${all.length}개라 폴더만 보인다. name에 폴더나 파일 이름을 넣어 좁힌다.\n${[...all.reduce((m, f) => { const d = f.file.split('/').slice(0, -1).slice(0, 2).join('/') || tr`(맨 위)`; return m.set(d, (m.get(d) ?? 0) + 1); }, new Map())].map(([d, n]) => `${d} (${n})`).slice(0, 300).join('\n')}` : all.map(f => f.file).join('\n') || (this.ready ? tr`맞는 파일이 없다.` : tr`아직 목록을 훑는 중이다. 잠시 뒤에 다시 찾는다.`);
     if (this.git) {
       const got = await ask(GIT, ['grep', '-n', '-I', '-i', '-F', '-z', '--untracked', '-e', text], this.root);
-      if (got !== null) return got.split('\n').map(l => l.split('\0')).filter(([f, , t]) => t !== undefined && !shut(f) && (!part || f.toLowerCase().includes(part))).slice(0, 200).map(([f, n, t]) => `${f}:${n}: ${t.trim().slice(0, 300)}`).join('\n') || '찾은 것이 없다.';
+      if (got !== null) return got.split('\n').map(l => l.split('\0')).filter(([f, , t]) => t !== undefined && !shut(f) && (!part || f.toLowerCase().includes(part))).slice(0, 200).map(([f, n, t]) => `${f}:${n}: ${t.trim().slice(0, 300)}`).join('\n') || tr`찾은 것이 없다.`;
     }
     const want = text.toLowerCase(), out = [], until = Date.now() + 5000;
     for (const f of all) {
@@ -125,36 +126,36 @@ export class Files {
       if (!f.text || (this.wide && (fs.statSync(path.join(this.root, f.file), { throwIfNoEntry: false })?.size ?? 0) > 2_000_000)) continue;
       (this.read(f.file) ?? '').split('\n').forEach((l, n) => { if (l.toLowerCase().includes(want)) out.push(`${f.file}:${n + 1}: ${l.trim().slice(0, 300)}`); });
     }
-    return out.slice(0, 200).join('\n') || '찾은 것이 없다.';
+    return out.slice(0, 200).join('\n') || tr`찾은 것이 없다.`;
   }
 
   // 직원이 낸 것을 실제로 쓰지 않고, 저장하면 어떻게 될지만 계산한다.
   whole(input) {
     const at = this.inside(input.file);
     if (!at) return null;
-    if (!isText(at.rel)) return { error: '글로 된 파일만 만들 수 있다.' };
+    if (!isText(at.rel)) return { error: tr`글로 된 파일만 만들 수 있다.` };
     const before = this.read(at.rel), after = String(input.content ?? '');
-    return before === after ? { error: '바뀌는 것이 없다.' } : { file: at.rel, before, after };
+    return before === after ? { error: tr`바뀌는 것이 없다.` } : { file: at.rel, before, after };
   }
 
   // 한 파일의 여러 곳을 한 번에 고친다. 적은 줄이 파일에 꼭 하나씩 있어야 하고, 나머지 줄은 건드리지 않는다.
   patch(input) {
     const at = this.inside(input.file), before = at && this.read(at.rel);
     if (!at) return null;
-    if (before === null) return { error: `${at.rel} 파일이 없다. 새 파일은 make로 만든다.` };
+    if (before === null) return { error: tr`${at.rel} 파일이 없다. 새 파일은 make로 만든다.` };
     const crlf = before.includes('\r\n'), flat = s => String(s ?? '').replaceAll('\r\n', '\n');
     let after = flat(before);
     for (const e of input.edits ?? []) {
       const from = flat(e.old), n = from ? after.split(from).length - 1 : 0;
-      if (!n) return { error: `파일에 없는 글이다: ${from.slice(0, 120)}` };
-      if (n > 1 && !e.all) return { error: `${n}곳에 있어 어디인지 알 수 없다. 앞뒤 줄을 더 넣는다: ${from.slice(0, 120)}` };
+      if (!n) return { error: tr`파일에 없는 글이다: ${from.slice(0, 120)}` };
+      if (n > 1 && !e.all) return { error: tr`${n}곳에 있어 어디인지 알 수 없다. 앞뒤 줄을 더 넣는다: ${from.slice(0, 120)}` };
       after = after.split(from).join(flat(e.new));
     }
-    if (after === flat(before)) return { error: '바뀌는 것이 없다.' };
+    if (after === flat(before)) return { error: tr`바뀌는 것이 없다.` };
     return { file: at.rel, before, after: crlf ? after.replaceAll('\n', '\r\n') : after };
   }
   apply({ file, before, after }) {
-    if (this.read(file) !== before) throw new Error('그사이 파일이 바뀌었다. 다시 읽고 고친다.');
+    if (this.read(file) !== before) throw new Error(tr`그사이 파일이 바뀌었다. 다시 읽고 고친다.`);
     const { abs } = this.inside(file);
     fs.mkdirSync(path.dirname(abs), { recursive: true });
     fs.writeFileSync(abs, after);
@@ -172,10 +173,10 @@ export class Files {
     put(this.historyFile, JSON.stringify(this.changes));
   }
 
-  // 디렉터가 코드를 직접 고쳐 저장한다. 그사이 파일이 바뀌었으면 덮어쓰지 않는다.
+  // 사용자가 코드를 직접 고쳐 저장한다. 그사이 파일이 바뀌었으면 덮어쓰지 않는다.
   // 답을 문서로 남긴다. 같은 이름이 있으면 번호를 붙인다.
   paper(title, text) {
-    const name = title.replace(/[\\/:*?"<>|\x00-\x1f]/g, '').replace(/^[. ]+|[. ]+$/g, '').slice(0, 60).trim().replace(/^(.{12,28})\s.*$/, '$1') || '문서';
+    const name = title.replace(/[\\/:*?"<>|\x00-\x1f]/g, '').replace(/^[. ]+|[. ]+$/g, '').slice(0, 60).trim().replace(/^(.{12,28})\s.*$/, '$1') || tr`문서`;
     let file = `${name}.md`;
     for (let n = 2; fs.existsSync(path.join(this.root, file)); n++) file = `${name} ${n}.md`;
     fs.writeFileSync(path.join(this.root, file), text);
@@ -183,9 +184,9 @@ export class Files {
   }
   save(file, text, base) {
     const at = this.inside(file);
-    if (!at || shut(at.rel) || !isText(at.rel)) return { error: '이 파일은 여기서 고칠 수 없습니다.' };
+    if (!at || shut(at.rel) || !isText(at.rel)) return { error: tr`이 파일은 여기서 고칠 수 없습니다.` };
     const before = this.read(at.rel);
-    if (hash(before) !== base) return { error: '파일이 먼저 변경되었습니다. 다시 불러온 뒤 수정하세요.', stale: true };
+    if (hash(before) !== base) return { error: tr`파일이 먼저 변경되었습니다. 다시 불러온 뒤 수정하세요.`, stale: true };
     fs.writeFileSync(at.abs, text);
     return { change: this.record('me', at.rel, before, text) };
   }
@@ -194,14 +195,14 @@ export class Files {
   // 방 밖에서 고친 파일이 있으면 그 내용을 잃지 않도록 멈춘다.
   revert(id) {
     const from = this.changes.findIndex(c => c.id === id);
-    if (from < 0) return { error: '되돌릴 내용이 없습니다.' };
+    if (from < 0) return { error: tr`되돌릴 내용이 없습니다.` };
     const first = new Map(), last = new Map();
     for (const c of this.changes.slice(from)) {
       if (!first.has(c.file)) first.set(c.file, c.before);
       last.set(c.file, c.after);
     }
     for (const [file, after] of last) {
-      if (hash(this.read(file)) !== hash(after)) return { error: `${josa(file, '이/가')} 다른 곳에서 변경되어 되돌리지 않았습니다. 코드에서 확인하세요.` };
+      if (hash(this.read(file)) !== hash(after)) return { error: tr`${josa(file, '이/가')} 다른 곳에서 변경되어 되돌리지 않았습니다. 코드에서 확인하세요.` };
     }
     const done = [];
     for (const [file, before] of first) {
@@ -209,7 +210,7 @@ export class Files {
       if (!at || now === before) continue;
       if (before === null) fs.rmSync(at.abs);
       else { fs.mkdirSync(path.dirname(at.abs), { recursive: true }); fs.writeFileSync(at.abs, before); }
-      done.push(this.record('me', file, now, before, '되돌림'));
+      done.push(this.record('me', file, now, before, tr`되돌림`));
     }
     return { done };
   }

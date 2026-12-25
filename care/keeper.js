@@ -1,20 +1,21 @@
 // 비서가 컴퓨터를 계속 돌보는 곳. 이 컴퓨터의 평소 값을 배우고, 달라진 것을 찾아 제안한다.
 // 자동으로 켜 둔 것만 스스로 하고, 나머지는 목록과 알림으로 묻는다. 넘긴 제안은 한동안 다시 올리지 않는다.
+import { tr, place } from '../public/lang.js';
 import fs from 'node:fs';
 import path from 'node:path';
-import { put as save } from '../files.js';
+import { put as save } from '../core/files.js';
 import { helpers, tag, told } from './help.js';
 
 const MIN = 60_000, HOUR = 3600_000, DAY = 86400_000, MB = 1048576, GB = 1024 * MB;
-const big = b => (b >= 1000 * GB ? `${(b / GB / 1024).toFixed(1)}TB` : b >= 100 * GB ? `${Math.round(b / GB)}GB` : b >= 1000 * MB ? `${(b / GB).toFixed(1)}GB` : `${Math.round(b / MB)}MB`), long = ms => (ms < HOUR ? `${Math.round(ms / MIN)}분` : ms < DAY ? `${Math.round(ms / HOUR)}시간` : `${Math.round(ms / DAY)}일`);
-const day = t => new Date(t).toLocaleDateString('sv'), few = (l, n = 3, all = l.length) => { const a = l.slice(0, n); return `${a.join(', ')}${all > a.length ? ` 외 ${all - a.length}개` : ''}`; }, call = d => (d.id[0] === '/' ? d.name : d.id);
+const big = b => (b >= 1000 * GB ? `${(b / GB / 1024).toFixed(1)}TB` : b >= 100 * GB ? `${Math.round(b / GB)}GB` : b >= 1000 * MB ? `${(b / GB).toFixed(1)}GB` : `${Math.round(b / MB)}MB`), long = ms => (ms < HOUR ? tr`${Math.round(ms / MIN)}분` : ms < DAY ? tr`${Math.round(ms / HOUR)}시간` : tr`${Math.round(ms / DAY)}일`);
+const day = t => new Date(t).toLocaleDateString('sv'), few = (l, n = 3, all = l.length) => { const a = l.slice(0, n); return `${a.join(', ')}${all > a.length ? tr` 외 ${all - a.length}개` : ''}`; }, call = d => (d.id[0] === '/' ? d.name : d.id);
 // 창 없이 도는 개발 도구는 다른 세션이 쓰는 중일 수 있어 건드리자고 하지 않는다
 const TOOL = /^(git.*|bash|sh|zsh|cmd|powershell|pwsh|node|python.*|java|deno|bun|cargo|rustc|cl|link|ninja|cmake|dotnet|conhost|care|ffmpeg|명령 .*|windows (명령|powershell).*)$/i;
 
-const STARTS = process.platform === 'darwin' ? '로그인 항목' : '시작 프로그램';
+const STARTS = process.platform === 'darwin' ? tr`로그인 항목` : tr`시작 프로그램`;
 // 제안의 갈래. auto가 있는 것은 자동으로 할 수 있다.
-export const JOBS = [{ id: 'junk', name: '캐시', auto: true }, { id: 'busy', name: '무거운 프로그램', auto: true }, { id: 'mem', name: '메모리' }, { id: 'disk', name: '드라이브' }, { id: 'start', name: STARTS }, { id: 'news', name: '업데이트' }, { id: 'work', name: '서버와 프로젝트' }, { id: 'ai', name: 'AI 제안' }];
-const ASK = `너는 이 컴퓨터를 돌보는 비서다. 아래 상태를 읽고 주인에게 알릴 만한 것을 고른다.
+export const JOBS = [{ id: 'junk', name: tr`캐시`, auto: true }, { id: 'busy', name: tr`무거운 프로그램`, auto: true }, { id: 'mem', name: tr`메모리` }, { id: 'disk', name: tr`드라이브` }, { id: 'start', name: STARTS }, { id: 'news', name: tr`업데이트` }, { id: 'work', name: tr`서버와 프로젝트` }, { id: 'ai', name: tr`AI 제안` }];
+const ASK = tr`너는 이 컴퓨터를 돌보는 비서다. 아래 상태를 읽고 주인에게 알릴 만한 것을 고른다.
 
 - JSON 배열만 쓴다: [{"title":"","why":"","op":"","id":""}]. 많아야 셋이고, 알릴 것이 없으면 []만 쓴다.
 - 여러 값을 함께 봐야 알 수 있는 것, 이 컴퓨터에서만 그런 것을 고른다. 이미 올라온 제안과 같은 이야기는 하지 않는다. 주인이 넘긴 종류는 꼭 필요할 때만 다시 꺼낸다.
@@ -66,7 +67,7 @@ export class Keeper {
   tell() {
     const S = this.S, now = Date.now(), L = this.wait.map(k => S.list.find(s => s.key === k)).filter(Boolean); this.wait = L.map(s => s.key); if (!L.length || !this.alarm || this.mode('tell') === 'off') return;
     S.sent = S.sent.filter(t => now - t < DAY); const s = L.find(x => x.urgent) ?? L[0]; if (!s.urgent && (now - (S.sent.at(-1) ?? 0) < HOUR || S.sent.length >= 4)) return;
-    this.wait = []; S.sent.push(now); this.alarm.say(s.key, s.title, `${s.why}${L.length > 1 ? `\n외 ${L.length - 1}개` : ''}`); this.keep();
+    this.wait = []; S.sent.push(now); this.alarm.say(s.key, s.title, `${s.why}${L.length > 1 ? tr`\n외 ${L.length - 1}개` : ''}`); this.keep();
   }
 
   // ---- 자원. 프로그램마다 평소 메모리와 프로세서를 배워 두고, 그보다 크게 벗어난 것을 찾는다.
@@ -77,12 +78,12 @@ export class Keeper {
     const usual = n => (S.base[n]?.n >= 100 ? S.base[n] : null), out = [], idle = a => (a.seen ? now - a.seen : now - this.watch.start0), used = a => a.title ? `${a.label} ${a.title}` : a.label, quiet = a => !a.front && (a.win || !TOOL.test(a.name));
     if (steady(h => h.full >= 90)) {
       const a = A.filter(a => quiet(a) && a.win && a.use[1] >= 500 && idle(a) > 30 * MIN).sort((x, y) => y.use[1] - x.use[1])[0];
-      out.push({ key: 'mem', kind: 'mem', title: `메모리 ${Math.round(full)}%`, why: a ? `${used(a)} ${big(a.use[1] * MB)}, ${long(idle(a))} 동안 사용 안 함` : `세션 ${big(m.point[3] * MB)}, 그 외 ${big((m.point[4] - m.point[3]) * MB)}`, ...(a && { pic: a.pic, act: { op: 'quit', k: a.k, name: used(a), bare: !a.win, size: a.use[1] * MB } }), look: { pc: 'use' }, urgent: steady(h => h.full >= 97) });
+      out.push({ key: 'mem', kind: 'mem', title: tr`메모리 ${Math.round(full)}%`, why: a ? tr`${used(a)} ${big(a.use[1] * MB)}, ${long(idle(a))} 동안 사용 안 함` : tr`세션 ${big(m.point[3] * MB)}, 그 외 ${big((m.point[4] - m.point[3]) * MB)}`, ...(a && { pic: a.pic, act: { op: 'quit', k: a.k, name: used(a), bare: !a.win, size: a.use[1] * MB } }), look: { pc: 'use' }, urgent: steady(h => h.full >= 97) });
     }
     for (const a of A) {
       const b = usual(a.label), u = a.use; if (!quiet(a)) continue;
-      if (a.win && b && u[1] >= b.mem * 2 && u[1] - b.mem >= 1500 && steady(h => h.K.get(a.k)?.[1] >= b.mem * 2)) out.push({ key: `leak:${a.k}`, kind: 'mem', title: `${used(a)} 메모리 ${big(u[1] * MB)}`, why: `평소 ${big(b.mem * MB)}. 다시 켜면 줄어듭니다.`, pic: a.pic, act: { op: 'quit', k: a.k, name: used(a), bare: !a.win, size: a.use[1] * MB }, look: { pc: 'use' } });
-      if (!a.slow && u[0] >= Math.max(12, (b?.cpu ?? 0) * 3) && steady(h => h.K.get(a.k)?.[0] >= 12)) { if (this.mode('busy') === 'auto' && !once) { await this.care.slow(a.k, true, true); S.slowed[a.k] = now; } else out.push({ key: `busy:${a.k}`, kind: 'busy', title: `${used(a)} 프로세서 ${Math.round(u[0])}%`, why: once ? '사용 중이 아닌 프로그램입니다.' : '사용 중이 아닌데 10분 넘게 이어졌습니다.', pic: a.pic, act: { op: 'slow', k: a.k, name: used(a) }, look: { pc: 'use' } }); }
+      if (a.win && b && u[1] >= b.mem * 2 && u[1] - b.mem >= 1500 && steady(h => h.K.get(a.k)?.[1] >= b.mem * 2)) out.push({ key: `leak:${a.k}`, kind: 'mem', title: tr`${used(a)} 메모리 ${big(u[1] * MB)}`, why: tr`평소 ${big(b.mem * MB)}. 다시 켜면 줄어듭니다.`, pic: a.pic, act: { op: 'quit', k: a.k, name: used(a), bare: !a.win, size: a.use[1] * MB }, look: { pc: 'use' } });
+      if (!a.slow && u[0] >= Math.max(12, (b?.cpu ?? 0) * 3) && steady(h => h.K.get(a.k)?.[0] >= 12)) { if (this.mode('busy') === 'auto' && !once) { await this.care.slow(a.k, true, true); S.slowed[a.k] = now; } else out.push({ key: `busy:${a.k}`, kind: 'busy', title: tr`${used(a)} 프로세서 ${Math.round(u[0])}%`, why: once ? tr`사용 중이 아닌 프로그램입니다.` : tr`사용 중이 아닌데 10분 넘게 이어졌습니다.`, pic: a.pic, act: { op: 'slow', k: a.k, name: used(a) }, look: { pc: 'use' } }); }
     }
     if (!once) for (const [n, [c0, m0, k]] of U) { const c = c0 / k, mem = m0 / k; const b = S.base[n] ??= { mem, cpu: c, n: 0 }, w = Math.max(.02, 1 / (b.n + 1)); b.mem += (mem - b.mem) * w; b.cpu += (c - b.cpu) * w; b.n++; b.at = now; }
     for (const [n, b] of Object.entries(S.base)) if (now - b.at > 60 * DAY) delete S.base[n]; if (once || this.hist.length >= 3) this.settle('quick', out); this.guard();
@@ -98,13 +99,13 @@ export class Keeper {
     const S = this.S, now = Date.now(), { list } = await this.care.drives(), out = [], local = list.filter(d => d.model || d.kind); S.days[day(now)] = { free: Object.fromEntries(local.map(d => [d.id, d.free])) }; for (const k of Object.keys(S.days)) if (now - Date.parse(k) > 60 * DAY) delete S.days[k];
     for (const d of local) {
       const was = Object.entries(S.days).map(([k, v]) => [Date.parse(k), v.free?.[d.id]]).filter(([t, f]) => f !== undefined && now - t > 3 * DAY && now - t < 15 * DAY).sort((a, b) => a[0] - b[0])[0], a = was && (was[1] - d.free) / ((now - was[0]) / DAY), left = a > 0 ? d.free / a : Infinity, low = d.free < Math.min(d.total * .1, 40 * GB);
-      if (left < 21 || low) out.push({ key: `full:${d.id}`, kind: 'disk', title: left < 21 ? `${call(d)} 드라이브, 약 ${Math.max(1, Math.round(left))}일 뒤 가득 참` : `${call(d)} 드라이브 ${big(d.free)} 남음`, why: left < 21 ? `${big(d.free)} 남음. 최근 ${Math.round((now - was[0]) / DAY)}일 동안 하루 평균 ${big(a)} 감소` : `전체 ${big(d.total)}의 ${Math.round(d.free / d.total * 100)}%`, look: { pc: 'disk', drive: d.id, way: 'junk' }, urgent: d.free < Math.min(d.total * .03, 10 * GB) });
-      if (d.health && d.health !== '정상') out.push({ key: `sick:${d.id}`, kind: 'disk', title: `${call(d)} 디스크 ${d.health}`, why: `${d.model || d.name}의 상태 검사 결과입니다. 중요한 파일을 백업하세요.`, look: { pc: 'disk', drive: d.id, way: 'folder' }, urgent: true });
-      if (d.num > 0 && d.bin >= GB) { const old = (await this.care.old(d)).filter(f => now - f.at > 30 * DAY), n = old.reduce((s, f) => s + f.size, 0); if (n >= Math.max(GB, d.total * .003)) out.push({ key: `bin:${d.id}`, kind: 'disk', title: `${call(d)} 휴지통 ${big(d.bin)}`, why: `한 달 넘은 파일 ${old.length}개, ${big(n)}`, look: { pc: 'disk', drive: d.id, way: 'bin' } }); }
+      if (left < 21 || low) out.push({ key: `full:${d.id}`, kind: 'disk', title: left < 21 ? tr`${call(d)} 드라이브, 약 ${Math.max(1, Math.round(left))}일 뒤 가득 참` : tr`${call(d)} 드라이브 ${big(d.free)} 남음`, why: left < 21 ? tr`${big(d.free)} 남음. 최근 ${Math.round((now - was[0]) / DAY)}일 동안 하루 평균 ${big(a)} 감소` : tr`전체 ${big(d.total)}의 ${Math.round(d.free / d.total * 100)}%`, look: { pc: 'disk', drive: d.id, way: 'junk' }, urgent: d.free < Math.min(d.total * .03, 10 * GB) });
+      if (d.health && d.health !== tr`정상`) out.push({ key: `sick:${d.id}`, kind: 'disk', title: tr`${call(d)} 디스크 ${d.health}`, why: tr`${d.model || d.name}의 상태 검사 결과입니다. 중요한 파일을 백업하세요.`, look: { pc: 'disk', drive: d.id, way: 'folder' }, urgent: true });
+      if (d.num > 0 && d.bin >= GB) { const old = (await this.care.old(d)).filter(f => now - f.at > 30 * DAY), n = old.reduce((s, f) => s + f.size, 0); if (n >= Math.max(GB, d.total * .003)) out.push({ key: `bin:${d.id}`, kind: 'disk', title: tr`${call(d)} 휴지통 ${big(d.bin)}`, why: tr`한 달 넘은 파일 ${old.length}개, ${big(n)}`, look: { pc: 'disk', drive: d.id, way: 'bin' } }); }
     }
     const boot = (await this.care.starts()).list, ids = boot.map(s => s.id); S.boot ??= ids;
-    for (const s of boot) if (s.on && !S.boot.includes(s.id)) out.push({ key: `start:${s.id}`, kind: 'start', title: `새 ${STARTS}: ${s.name}`, why: s.maker || '제작사 정보 없음', pic: s.pic, boot: [s.id], ...(s.can && { act: { op: 'off', id: s.id, name: s.name } }), look: { pc: 'apps', way: 'starts' } });
-    const servers = (await this.watch.once('ports').catch(() => null))?.list.filter(g => !g.s && now - g.born > 3 * DAY && g.use[0] < 1 && this.watch.served?.has(g.pid)) ?? []; if (servers.length) out.push({ key: `server:${servers.map(g => g.ports[0]).sort().join()}`, kind: 'work', title: `3일 넘게 켜진 서버 ${servers.length}개`, why: few(servers.map(g => `${g.name} ${g.ports[0]}`)), look: { pc: 'dev' } });
+    for (const s of boot) if (s.on && !S.boot.includes(s.id)) out.push({ key: `start:${s.id}`, kind: 'start', title: tr`새 ${STARTS}: ${s.name}`, why: s.maker || tr`제작사 정보 없음`, pic: s.pic, boot: [s.id], ...(s.can && { act: { op: 'off', id: s.id, name: s.name } }), look: { pc: 'apps', way: 'starts' } });
+    const servers = (await this.watch.once('ports').catch(() => null))?.list.filter(g => !g.s && now - g.born > 3 * DAY && g.use[0] < 1 && this.watch.served?.has(g.pid)) ?? []; if (servers.length) out.push({ key: `server:${servers.map(g => g.ports[0]).sort().join()}`, kind: 'work', title: tr`3일 넘게 켜진 서버 ${servers.length}개`, why: few(servers.map(g => `${g.name} ${g.ports[0]}`)), look: { pc: 'dev' } });
     this.settle('hour', out);
   }
 
@@ -112,39 +113,39 @@ export class Keeper {
   async daily() {
     const now = Date.now(), L = this.S.last, due = (k, d) => now - (L[k] ?? 0) > d * DAY - HOUR, busy = (this.watch.now?.point[2] ?? this.cpu ?? 0) > 60; if (busy && now - (L.all ?? 0) < DAY + 3 * HOUR) return; // 바쁘면 미루되 세 시간까지만
     if (due('junk', 1)) await this.junk(); if (due('repos', 1)) await this.repos(); if (due('news', 7)) await this.news();
-    const main = this.care.disk?.[0]; if (main && !busy && due('scan', 7) && !this.care.scans.size) { L.scan = now; if (now - (this.care.trees.get(main.id)?.at ?? 0) > 6 * DAY) this.care.scan(main.id); } this.grown();
+    const main = this.care.disk?.[0]; if (main && !busy && this.care.free() && due('scan', 7) && !this.care.scans.size) { L.scan = now; if (now - (this.care.trees.get(main.id)?.at ?? 0) > 6 * DAY) this.care.scan(main.id); } this.grown();
     if (this.mode('ai') !== 'off' && due('ai', 1)) await this.think(); L.all = Date.now();
   }
   async junk() {
     const { list } = await this.care.junk(), S = this.S, out = [], safe = list.filter(j => j.on && !j.trash && !j.items), size = safe.reduce((n, j) => n + j.size, 0), much = this.much; S.last.junk = Date.now();
     if (size >= much) {
-      if (this.mode('junk') === 'auto') { const d = await this.care.clean(safe.map(j => j.id), null, null, true); if (d?.size > 100 * MB) this.alarm?.say('did', `캐시 ${big(d.size)} 정리됨`, few(safe.map(j => j.name))); }
-      else out.push({ key: 'junk', kind: 'junk', title: `캐시 ${big(size)}`, why: `${few(safe.map(j => `${j.name} ${big(j.size)}`))}`, act: { op: 'clean', ids: safe.map(j => j.id), list: safe.map(j => [j.name, big(j.size)]), size }, look: { pc: 'disk', way: 'junk' } });
+      if (this.mode('junk') === 'auto') { const d = await this.care.clean(safe.map(j => j.id), null, null, true); if (d?.size > 100 * MB) this.alarm?.say('did', tr`캐시 ${big(d.size)} 정리됨`, few(safe.map(j => j.name))); }
+      else out.push({ key: 'junk', kind: 'junk', title: tr`캐시 ${big(size)}`, why: `${few(safe.map(j => `${j.name} ${big(j.size)}`))}`, act: { op: 'clean', ids: safe.map(j => j.id), list: safe.map(j => [j.name, big(j.size)]), size }, look: { pc: 'disk', way: 'junk' } });
     }
-    if ((S.yes.junk ?? 0) >= 2 && this.mode('junk') === 'ask') out.push({ key: 'auto:junk', kind: 'junk', title: '캐시 자동 정리', why: `${big(much)} 넘게 쌓이면 자동으로 지웁니다.`, act: { op: 'mode', id: 'junk', to: 'auto' } });
-    const r = list.find(j => j.id === 'remake'); if (r?.size >= GB) out.push({ key: 'remake', kind: 'work', title: `오래된 프로젝트의 패키지 ${big(r.size)}`, why: `두 달 넘게 바뀌지 않은 프로젝트의 폴더 ${r.n}개`, look: { pc: 'disk', way: 'junk' } });
+    if ((S.yes.junk ?? 0) >= 2 && this.mode('junk') === 'ask') out.push({ key: 'auto:junk', kind: 'junk', title: tr`캐시 자동 정리`, why: tr`${big(much)} 넘게 쌓이면 자동으로 지웁니다.`, act: { op: 'mode', id: 'junk', to: 'auto' } });
+    const r = list.find(j => j.id === 'remake'); if (r?.size >= GB) out.push({ key: 'remake', kind: 'work', title: tr`오래된 프로젝트의 패키지 ${big(r.size)}`, why: tr`두 달 넘게 바뀌지 않은 프로젝트의 폴더 ${r.n}개`, look: { pc: 'disk', way: 'junk' } });
     this.settle('junk', out);
   }
   async news() { await this.care.news(true); this.S.last.news = Date.now(); this.newer(); }
-  newer() { const list = this.care.newer().list.filter(a => a.state !== 'done').sort((a, b) => !!b.tool - !!a.tool || (a.kind === 'part') - (b.kind === 'part')); this.settle('news', list.length ? [{ key: `news:${Math.ceil(list.length / 10)}`, kind: 'news', title: `업데이트 ${list.length}개`, why: few([...new Set(list.map(a => a.name))], 3, list.length), look: { pc: 'apps', way: 'news' } }] : []); }
+  newer() { const list = this.care.newer().list.filter(a => a.state !== 'done').sort((a, b) => !!b.tool - !!a.tool || (a.kind === 'part') - (b.kind === 'part')); this.settle('news', list.length ? [{ key: `news:${Math.ceil(list.length / 10)}`, kind: 'news', title: tr`업데이트 ${list.length}개`, why: few([...new Set(list.map(a => a.name))], 3, list.length), look: { pc: 'apps', way: 'news' } }] : []); }
   async repos() {
     const { list } = await this.care.projects(), old = Date.now() - 14 * DAY, alone = list.filter(p => !p.remote && p.at), late = list.filter(p => p.remote && (p.ahead || p.dirty) && p.at < old); this.S.last.repos = Date.now();
-    this.settle('repos', [alone.length && { key: 'alone', kind: 'work', title: `원격 저장소가 없는 프로젝트 ${alone.length}개`, why: few(alone.map(p => p.name)), look: { pc: 'dev' } }, late.length && { key: 'late', kind: 'work', title: `2주 넘게 푸시 안 한 프로젝트 ${late.length}개`, why: few(late.map(p => p.name)), look: { pc: 'dev' } }].filter(Boolean));
+    this.settle('repos', [alone.length && { key: 'alone', kind: 'work', title: tr`원격 저장소가 없는 프로젝트 ${alone.length}개`, why: few(alone.map(p => p.name)), look: { pc: 'dev' } }, late.length && { key: 'late', kind: 'work', title: tr`2주 넘게 푸시 안 한 프로젝트 ${late.length}개`, why: few(late.map(p => p.name)), look: { pc: 'dev' } }].filter(Boolean));
   }
   // 지난번에 잰 것보다 크게 늘어난 폴더. 늘어난 까닭이 되는 가장 깊은 폴더를 고른다.
   grown() {
     const S = this.S, out = []; S.grown ??= {};
     for (const [id, t] of this.care.trees) {
       const was = S.grown[id]; if (was?.at === t.at) continue; const now = {}, much = Math.max(5 * GB, t.root.size * .01); for (const d of t.D.values()) if (d.size >= GB / 2 && d.p.split(/[\\/]/).length <= 8) now[d.p] = d.size;
-      if (was && t.at - was.at > 2 * DAY) { const up = p => now[p] - (was.map[p] ?? 0), L = Object.keys(now).filter(p => up(p) >= much), deep = L.filter(p => !L.some(q => q !== p && q.startsWith(p) && up(q) >= up(p) * .7)).sort((a, b) => up(b) - up(a)); for (const p of deep.filter(p => p !== t.root.p && !this.care.held(p)).slice(0, 2)) out.push({ key: `grow:${p}`, kind: 'disk', title: `${path.basename(p)} 폴더 ${big(up(p))} 증가`, why: `${p}, ${long(t.at - was.at)} 동안 ${big(now[p])}까지`, look: { pc: 'disk', drive: id, way: 'folder', p } }); this.settle('grown', out); }
+      if (was && t.at - was.at > 2 * DAY) { const up = p => now[p] - (was.map[p] ?? 0), L = Object.keys(now).filter(p => up(p) >= much), deep = L.filter(p => !L.some(q => q !== p && q.startsWith(p) && up(q) >= up(p) * .7)).sort((a, b) => up(b) - up(a)); for (const p of deep.filter(p => p !== t.root.p && !this.care.held(p)).slice(0, 2)) out.push({ key: `grow:${p}`, kind: 'disk', title: tr`${path.basename(p)} 폴더 ${big(up(p))} 증가`, why: tr`${p}, ${long(t.at - was.at)} 동안 ${big(now[p])}까지`, look: { pc: 'disk', drive: id, way: 'folder', p } }); this.settle('grown', out); }
       if (!was || t.at - was.at > 5 * DAY) S.grown[id] = { at: t.at, map: now };
     }
   }
   // ---- 비서가 직접 읽고 쓰는 제안. 상태에 없는 숫자를 쓴 것과 없는 이름표를 단 것은 버린다.
   async think() {
-    if (!this.write) return; const S = this.S, facts = (await this.tools.computer.run()).text, N = k => JOBS.filter(j => S[k][j.id]).map(j => `${j.name} ${S[k][j.id]}번`).join(', '); S.last.ai = Date.now();
-    const text = `${facts}\n이미 올라온 제안: ${S.list.filter(s => s.src !== 'ai').map(told).join(' / ') || '없음'}\n주인이 받아들인 것: ${N('yes') || '없음'}\n주인이 넘긴 것: ${N('no') || '없음'}`; let got = '';
-    try { for await (const x of this.write(ASK, text)) got += x; } catch (e) { console.error(`AI 제안 실패: ${e.message}`); return; }
+    if (!this.write) return; const S = this.S, facts = (await this.tools.computer.run()).text, N = k => JOBS.filter(j => S[k][j.id]).map(j => tr`${j.name} ${S[k][j.id]}번`).join(', '); S.last.ai = Date.now();
+    const text = tr`${facts}\n이미 올라온 제안: ${S.list.filter(s => s.src !== 'ai').map(told).join(' / ') || tr`없음`}\n주인이 받아들인 것: ${N('yes') || tr`없음`}\n주인이 넘긴 것: ${N('no') || tr`없음`}`; let got = '';
+    try { for await (const x of this.write(ASK, text)) got += x; } catch (e) { console.error(tr`AI 제안 실패: ${e.message}`); return; }
     this.settle('ai', this.read(got, text));
   }
   read(got, text) {
@@ -159,11 +160,11 @@ export class Keeper {
 
   // ---- 누른 제안을 하기
   async yes(key, force) {
-    const s = this.S.list.find(x => x.key === key), a = s?.act; if (!a) return { ok: false, why: '이미 끝난 제안입니다.' }; let r = { ok: false }; if (a.op === 'mode') return { ok: this.set(a.id, a.to), text: '캐시 자동 정리 켜짐' };
-    if (a.op === 'clean') { this.care.list ?? await this.care.junk(); const d = await this.care.clean(a.ids, null, p => this.send({ t: 'cleaning', ...p })); r = d ? { ok: true, text: `${big(d.size)} 정리됨${d.kept ? `. 사용 중인 파일 ${d.kept.toLocaleString()}개 제외` : ''}` } : { ok: false, why: '정리하지 못했습니다.' }; }
-    if (a.op === 'quit') { this.watch.A?.has(a.k) || await this.watch.glance(); const q = await this.care.quit(a.k, force || a.bare); r = { ok: q.state === 'gone', text: `${a.name} 꺼짐`, why: { asks: '저장 여부를 묻는 창이 열렸습니다.', back: '창은 닫혔지만 실행 중입니다. 자원에서 강제로 끌 수 있습니다.', no: '이미 꺼졌거나 끌 수 없습니다.' }[q.state] }; if (q.state === 'no') this.drop(key); }
-    if (a.op === 'slow') { this.watch.A?.has(a.k) || await this.watch.glance(); await this.care.slow(a.k, true); r = { ok: true, text: `${a.name} 속도 낮춤. 창을 열면 원래대로 돌아옵니다.` }; this.S.slowed[a.k] = Date.now(); this.guard(); }
-    if (a.op === 'off') { this.care.boot ?? await this.care.starts(); const q = await this.care.start(a.id, false); r = { ok: q.ok, text: `${a.name} ${STARTS}에서 꺼짐`, why: q.why }; }
+    const s = this.S.list.find(x => x.key === key), a = s?.act; if (!a) return { ok: false, why: tr`이미 끝난 제안입니다.` }; let r = { ok: false }; if (a.op === 'mode') return { ok: this.set(a.id, a.to), text: tr`캐시 자동 정리 켜짐` };
+    if (a.op === 'clean') { this.care.list ?? await this.care.junk(); const d = await this.care.clean(a.ids, null, p => this.send({ t: 'cleaning', ...p })); r = d ? { ok: true, text: tr`${big(d.size)} 정리됨${d.kept ? tr`. 사용 중인 파일 ${d.kept.toLocaleString(place)}개 제외` : ''}` } : { ok: false, why: tr`정리하지 못했습니다.` }; }
+    if (a.op === 'quit') { this.watch.A?.has(a.k) || await this.watch.glance(); const q = await this.care.quit(a.k, force || a.bare); r = { ok: q.state === 'gone', text: tr`${a.name} 꺼짐`, why: { asks: tr`저장 여부를 묻는 창이 열렸습니다.`, back: tr`창은 닫혔지만 실행 중입니다. 자원에서 강제로 끌 수 있습니다.`, no: tr`이미 꺼졌거나 끌 수 없습니다.` }[q.state] }; if (q.state === 'no') this.drop(key); }
+    if (a.op === 'slow') { this.watch.A?.has(a.k) || await this.watch.glance(); await this.care.slow(a.k, true); r = { ok: true, text: tr`${a.name} 속도 낮춤. 창을 열면 원래대로 돌아옵니다.` }; this.S.slowed[a.k] = Date.now(); this.guard(); }
+    if (a.op === 'off') { this.care.boot ?? await this.care.starts(); const q = await this.care.start(a.id, false); r = { ok: q.ok, text: tr`${a.name} ${STARTS}에서 꺼짐`, why: q.why }; }
     if (r.ok) { this.S.yes[s.kind] = (this.S.yes[s.kind] ?? 0) + 1; delete this.S.held[key]; this.drop(key); } return r;
   }
 }

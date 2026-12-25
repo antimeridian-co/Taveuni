@@ -4,6 +4,8 @@ import path from 'node:path';
 import { parentPort, workerData } from 'node:worker_threads';
 
 const room = s => (s.blocks === undefined || s.blocks === null ? s.size : s.blocks * 512), ls = p => fs.readdirSync(p, { withFileTypes: true });
+// 사진, 음악, 영상 보관함은 맥이 따로 지키는 자료라 열지 않는다.
+export const SHELF = /\.(photoslibrary|musiclibrary|tvlibrary|aplibrary)$/i;
 const say = (...c) => parentPort.postMessage(c);
 
 // 크기 재기. 폴더 하나를 받아 그 아래를 모두 더하고, min보다 큰 것만 알린다.
@@ -13,7 +15,7 @@ export function weigh(top, min, skip, seen, out) {
     let list, size = 0, n = 0, at = 0, no = false; if (skip.has(dir)) return { size: 0, n: 0, at: 0, no: true };
     try { list = ls(dir); } catch { shut++; return { size: 0, n: 0, at: 0, no: true }; }
     for (const e of list) {
-      const p = dir === '/' ? `/${e.name}` : path.join(dir, e.name); if (e.isSymbolicLink()) continue;
+      const p = dir === '/' ? `/${e.name}` : path.join(dir, e.name); if (e.isSymbolicLink() || SHELF.test(e.name)) continue;
       if (e.isDirectory()) { if (e.name === '.git') out('G', dir); const k = go(p); size += k.size; n += k.n; if (k.at > at) at = k.at; if (k.size >= min || (k.no && !skip.has(p))) out('D', p, k.size, k.n, Math.round(k.at), k.no ? 1 : 0); continue; }
       if (!e.isFile()) continue; let s; try { s = fs.lstatSync(p); } catch { continue; }
       if (s.nlink > 1) { const key = `${s.dev}:${s.ino}`; if (seen.has(key)) continue; seen.add(key); }

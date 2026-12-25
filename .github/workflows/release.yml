@@ -1,4 +1,7 @@
-# v로 시작하는 태그를 올리면 파일을 만들어 시험하고 릴리스 초안에 붙인다.
+# Pushing a tag that starts with v builds and tests the files, then attaches them to a draft release.
+# Mac files are signed and notarized when these repository secrets exist:
+#   APPLE_CERTIFICATE (Developer ID Application .p12, base64), APPLE_CERTIFICATE_PASSWORD,
+#   APPLE_KEY (App Store Connect API key .p8, base64), APPLE_KEY_ID, APPLE_ISSUER
 name: release
 on:
   push:
@@ -15,11 +18,33 @@ jobs:
           - { os: macos-latest, target: mac-arm64 }
           - { os: macos-15-intel, target: mac-x64 }
     runs-on: ${{ matrix.os }}
+    env:
+      SIGN: ${{ startsWith(matrix.target, 'mac') && secrets.APPLE_CERTIFICATE != '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - run: npm ci --omit=optional --ignore-scripts
+      - name: Read the certificate
+        if: env.SIGN == 'true'
+        env:
+          CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          KEY: ${{ secrets.APPLE_KEY }}
+          KEY_ID: ${{ secrets.APPLE_KEY_ID }}
+          ISSUER: ${{ secrets.APPLE_ISSUER }}
+        run: |
+          chain="$RUNNER_TEMP/sign.keychain-db"; word=$(uuidgen)
+          echo -n "$CERTIFICATE" | base64 --decode -o "$RUNNER_TEMP/sign.p12"
+          echo -n "$KEY" | base64 --decode -o "$RUNNER_TEMP/key.p8"
+          security create-keychain -p "$word" "$chain"
+          security set-keychain-settings -lut 21600 "$chain"
+          security unlock-keychain -p "$word" "$chain"
+          security import "$RUNNER_TEMP/sign.p12" -P "$CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$chain"
+          security set-key-partition-list -S apple-tool:,apple: -k "$word" "$chain" > /dev/null
+          security list-keychain -d user -s "$chain"
+          id=$(security find-identity -v -p codesigning "$chain" | sed -n 's/.*"\(Developer ID Application.*\)".*/\1/p' | head -1)
+          { echo "APPLE_SIGN=$id"; echo "APPLE_KEY=$RUNNER_TEMP/key.p8"; echo "APPLE_KEY_ID=$KEY_ID"; echo "APPLE_ISSUER=$ISSUER"; } >> "$GITHUB_ENV"
       - run: node build/pack.mjs ${{ matrix.target }}
       - run: node build/try.mjs ${{ matrix.target }}
       - uses: actions/upload-artifact@v4

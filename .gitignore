@@ -1,11 +1,10 @@
-# 대화, 설정, 키, 내 폴더
+# chats, settings, keys
 data/
 rooms/
 
 node_modules/
 out/
-watch/meter.exe
-care/care.exe
+*.exe
 
-# 캐릭터를 그리는 원본
+# sources of the character images
 art/

@@ -1,14 +1,18 @@
 // Claude를 직원 자리에 앉힌다. Claude Code를 그대로 띄우고, 사용자가 넣은 API 키로 연결한다.
-// Claude만의 이름과 규칙은 이 파일 안에만 둔다. 다른 AI를 붙일 때는 같은 모양(look, open, write, why)의 파일을 만들어 index.js에 적는다.
+// Claude만의 이름과 규칙은 이 파일 안에만 둔다. API로 쓰는 다른 AI는 api.js가 맡는다.
+import { tr } from '../public/lang.js';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { data, setup, save } from '../setup.js';
+import { data, setup, save } from '../core/setup.js';
 import { kit, exe as got, install } from './claude-kit.js';
 
-export const title = 'Claude', maker = 'Anthropic', keys = 'https://platform.claude.com/settings/keys';
+export const title = 'Claude', maker = 'Anthropic', keys = 'https://platform.claude.com/settings/keys', web = true, needs = true, local = false, custom = false;
+export const here = async () => false;
+// 맡은 일의 무게에 맞는 모델. 목록을 아직 받지 못했으면 Claude Code가 늘 받는 이름을 쓴다.
+export const pick = big => { const want = big ? 'opus' : 'sonnet', l = now.models; return { model: (l.find(m => m.value === want) ?? l.find(m => m.value.includes(want)))?.value ?? (l.length ? l[0].value : want), effort: 'medium' }; };
 let query, createSdkMcpServer, tool; // look이 부품을 찾으면 채운다.
 const HAND = 'mcp__room__'; // 방이 쥐여 준 도구에 Claude가 붙이는 앞말
 const WEB = { search: 'WebSearch', visit: 'WebFetch' }; // 인터넷은 Claude Code에 들어 있는 것을 쓴다.
@@ -39,8 +43,8 @@ async function probe(exe) {
   let end;
   const q = query({ prompt: (async function* () { await new Promise(r => (end = r)); })(), options: { ...plain(exe), cwd: homedir(), persistSession: false } });
   try {
-    const l = await Promise.race([q.supportedModels(), new Promise((_, no) => setTimeout(no, 20_000, new Error('대답이 없다')).unref())]);
-    if (!Array.isArray(l) || !l.length) throw new Error('모델이 없다');
+    const l = await Promise.race([q.supportedModels(), new Promise((_, no) => setTimeout(no, 20_000, new Error(tr`대답이 없다`)).unref())]);
+    if (!Array.isArray(l) || !l.length) throw new Error(tr`모델이 없다`);
     return names(l);
   } finally { end?.(); try { q.close?.(); } catch {} }
 }
@@ -74,18 +78,18 @@ export function look(list = programs()) {
   })().finally(() => { looking = null; });
 }
 export const state = () => ({ models: now.models, exe: now.exe, why: gate() === 'off' ? OFF : now.models.length || looking ? '' : why('ENOENT') });
-const OFF = 'Claude가 연결되지 않았습니다. 사람 화면에서 연결하세요.';
+const OFF = tr`Claude 연결이 필요합니다.`;
 
 // 키가 맞는지 묻고, 필요한 부품을 받은 뒤 연결한다. 안 된 까닭을 돌려주고, 되면 빈 글이다.
-export async function connect(key, tell) {
+export async function connect({ key }, tell) {
   key = String(key ?? '').trim();
-  if (!/^[\x21-\x7e]{20,400}$/.test(key)) return '키를 다시 확인하세요.';
+  if (!/^[\x21-\x7e]{20,400}$/.test(key)) return tr`키를 다시 확인하세요.`;
   tell({});
   let r;
-  try { r = await fetch('https://api.anthropic.com/v1/models?limit=1', { headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01' }, signal: AbortSignal.timeout(15_000) }); } catch { return '인터넷 연결을 확인하세요.'; }
-  if (r.status === 401 || r.status === 403) return '키가 맞지 않습니다.';
-  if (!r.ok) return `Anthropic에서 오류를 보냈습니다. (${r.status})`;
-  try { await install(tell, !programs().length); } catch (e) { return /[가-힣]/.test(e.message) ? e.message : '내려받지 못했습니다. 잠시 뒤 다시 시도하세요.'; }
+  try { r = await fetch('https://api.anthropic.com/v1/models?limit=1', { headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01' }, signal: AbortSignal.timeout(15_000) }); } catch { return tr`인터넷 연결을 확인하세요.`; }
+  if (r.status === 401 || r.status === 403) return tr`키가 맞지 않습니다.`;
+  if (!r.ok) return tr`Anthropic에서 오류를 보냈습니다. (${r.status})`;
+  try { await install(tell, !programs().length); } catch (e) { return /[가-힣]/.test(e.message) ? e.message : tr`내려받지 못했습니다. 잠시 뒤 다시 시도하세요.`; }
   save({ key });
   failed.clear();
   await look();
@@ -95,10 +99,10 @@ export function disconnect() { save({ key: undefined }); Object.assign(now, { ex
 
 // 사람이 읽을 까닭. 모르는 오류는 null을 돌려주고 방이 그대로 보인다.
 export function why(error) {
-  if (/credit balance|billing/i.test(error)) return 'API 잔액이 부족합니다.';
-  if (/auth|login|oauth|401|api.?key/i.test(error)) return gate() !== 'own' ? 'API 키가 맞지 않습니다. 사람 화면에서 다시 연결하세요.' : 'Claude Code에 로그인하세요. 터미널에서 claude를 열면 됩니다.';
-  if (/ENOENT|CLI binary|native binary|executable/i.test(error)) return 'Claude Code를 실행하지 못했습니다.';
-  if (/model/i.test(error) && /not.?found|not exist|invalid|access|404/i.test(error)) return '이 모델은 지금 쓸 수 없습니다. 다른 모델을 선택하세요.';
+  if (/credit balance|billing/i.test(error)) return tr`API 잔액이 부족합니다.`;
+  if (/auth|login|oauth|401|api.?key/i.test(error)) return gate() !== 'own' ? tr`API 키가 맞지 않습니다. 설정에서 다시 연결하세요.` : tr`Claude Code에 로그인하세요. 터미널에서 claude를 열면 됩니다.`;
+  if (/ENOENT|CLI binary|native binary|executable/i.test(error)) return tr`Claude Code를 실행하지 못했습니다.`;
+  if (/model/i.test(error) && /not.?found|not exist|invalid|access|404/i.test(error)) return tr`이 모델은 지금 쓸 수 없습니다. 다른 모델을 선택하세요.`;
   return null;
 }
 
@@ -117,7 +121,7 @@ export async function* write({ cwd, model, system, text, stop }) {
   }
 }
 
-// ---- 직원 자리. tools는 방이 쥐여 주는 도구이고, guard는 도구마다 거치는 문, ask는 디렉터에게 묻는 창구다.
+// ---- 직원 자리. tools는 방이 쥐여 주는 도구이고, guard는 도구마다 거치는 문, ask는 사용자에게 묻는 창구다.
 export function open({ prompt, tools, cwd, session, model, effort, guard, ask, on }) {
   const queue = [];
   const waiting = new Set();   // 보냈지만 아직 답이 끝나지 않은 말
@@ -143,7 +147,7 @@ export function open({ prompt, tools, cwd, session, model, effort, guard, ask, o
       mcpServers: { room: createSdkMcpServer({ name: 'room', alwaysLoad: true, tools: tools.filter(t => !t.web).map(t => tool(t.name, t.about, t.input, async i => give(await t.run(i)), t.reads && { annotations: { readOnlyHint: true } })) }) },
       hooks: { PreToolUse: [{ hooks: [async i => { const { act, why } = guard(bare(i.tool_name), i.tool_input ?? {}); return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: act, ...(why && { permissionDecisionReason: why }) } }; }] }] },
       canUseTool: async (name, input, o) => {
-        const a = bare(name) ? await ask(bare(name), input, o.signal) : { ok: false, why: '이 방에서는 쓰지 않는 도구다.' };
+        const a = bare(name) ? await ask(bare(name), input, o.signal) : { ok: false, why: tr`이 방에서는 쓰지 않는 도구다.` };
         return a.ok ? { behavior: 'allow', updatedInput: input } : { behavior: 'deny', message: a.why, ...(a.halt && { interrupt: true }) };
       },
     },

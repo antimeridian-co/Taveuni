@@ -8,12 +8,12 @@ import { WebSocket } from 'ws';
 
 const out = path.join(path.dirname(path.dirname(fileURLToPath(import.meta.url))), 'out'), target = process.argv[2], win = target.startsWith('win'), port = 24317;
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'taveuni-')), data = path.join(tmp, 'data'), env = { ...process.env, TAVEUNI_DATA: data, TAVEUNI_PORT: String(port), TAVEUNI_QUIET: '1' };
-const pick = end => path.join(out, fs.readdirSync(out).find(f => f.startsWith('Taveuni-') && f.endsWith(end) && (win || f.includes(target))));
+const pick = end => path.join(out, fs.readdirSync(out).find(f => f.startsWith('Taveuni-') && f.endsWith(end) && (win || f.includes(target.replace('x64', 'x86_64')))));
 const must = (ok, what) => { if (!ok) throw new Error(`실패: ${what}`); console.log(`확인: ${what}`); };
 const sh = (cmd, ...args) => { const r = spawnSync(cmd, args, { env, encoding: 'utf8', timeout: 90_000 }); if (r.status !== 0) throw new Error(`${path.basename(cmd)} ${r.status} ${r.error ?? ''} ${r.stderr ?? ''}`); return r.stdout; };
 
 const kinds = win ? [['zip', () => { sh('C:/Windows/System32/tar.exe', '-xf', pick('.zip'), '-C', tmp); return path.join(tmp, 'Taveuni/Taveuni.exe'); }], ['setup', () => { sh(pick('-setup.exe'), `--to=${path.join(tmp, 'setup')}`); return path.join(tmp, 'setup/Taveuni.exe'); }]]
-  : [['zip', () => { sh('ditto', '-x', '-k', pick('.zip'), tmp); sh('codesign', '--verify', '--deep', path.join(tmp, 'Taveuni.app')); return path.join(tmp, 'Taveuni.app/Contents/MacOS/open'); }], ['dmg', () => { const at = path.join(tmp, 'dmg'); sh('hdiutil', 'attach', pick('.dmg'), '-mountpoint', at, '-nobrowse', '-readonly'); return path.join(at, 'Taveuni.app/Contents/MacOS/open'); }]];
+  : [['zip', () => { sh('ditto', '-x', '-k', pick('.zip'), tmp); sh('codesign', '--verify', '--deep', path.join(tmp, 'Taveuni.app')); return path.join(tmp, 'Taveuni.app/Contents/MacOS/Taveuni'); }], ['dmg', () => { const at = path.join(tmp, 'dmg'); sh('hdiutil', 'attach', pick('.dmg'), '-mountpoint', at, '-nobrowse', '-readonly'); return path.join(at, 'Taveuni.app/Contents/MacOS/Taveuni'); }]];
 for (const [kind, unpack] of kinds) {
   const exe = unpack();
   if (spawnSync(exe, [], { env, stdio: 'ignore', timeout: 60_000 }).status !== 0) throw new Error(`${kind}: 켜지지 않음`);

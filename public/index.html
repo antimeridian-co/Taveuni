@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,interactive-widget=resizes-content">
-<meta name="theme-color" content="#f1f1f4">
+<meta name="theme-color" content="#efeff3">
 <title>Taveuni</title>
 <meta name="application-name" content="Taveuni">
 <link rel="icon" href="/icon.png">
@@ -13,10 +13,13 @@
 <body>
 <aside class="side" aria-label="방 목록">
   <button type="button" class="find" data-act="find" data-i="search"><span>찾기</span><kbd>Ctrl K</kbd></button>
-  <button type="button" class="find" id="todo" data-list="todo" data-i="list"><span>할 일과 결정</span></button>
+  <div id="me"></div>
+  <button type="button" class="find" id="calb" data-at="cal" data-i="cal"><span>캘린더</span><small></small></button>
+  <button type="button" class="find" id="todo" data-list="todo" data-i="list"><span>할 일과 결정</span><small></small></button>
   <button type="button" class="find" id="who" data-folk="" data-i="all"><span>사람</span></button>
   <button type="button" class="find" id="mypc" data-pc="" data-i="desk"><span>이 컴퓨터</span><b hidden></b></button>
   <nav id="nav"></nav>
+  <button type="button" class="find" id="setb" data-at="set" data-i="gear"><span>설정</span><i class="new" hidden></i></button>
 </aside>
 <main class="main" id="main">
   <header class="top"><button type="button" class="icon back" data-act="list" aria-label="방 목록" data-i="left"></button><div id="head"></div><div id="den"></div></header>
@@ -25,6 +28,8 @@
   <div class="scroll" id="folk" tabindex="-1" hidden><div class="col" id="cards"></div></div>
   <div class="scroll" id="list" tabindex="-1" hidden><div class="col" id="lists"></div></div>
   <div class="scroll" id="pc" tabindex="-1" hidden></div>
+  <div class="calp" id="cal" hidden></div>
+  <div class="scroll" id="set" tabindex="-1" hidden></div>
   <div class="write"><button type="button" class="down" id="down" data-act="down" data-i="down" hidden><span></span></button><div id="pop"></div>
     <form class="box" id="box">
       <div id="clip"></div>
@@ -49,8 +54,9 @@
 <dialog id="record" aria-label="기록 추가"><form><input aria-label="기록 이름" placeholder="기록 이름" autocomplete="off" maxlength="80"><textarea aria-label="내용" placeholder="내용 붙여 넣기"></textarea><div class="list"></div><button type="button" class="btn" data-act="pickText">파일 선택</button><input type="file" accept=".txt,.md,.markdown,.csv,.json,text/plain" multiple hidden><p class="agree"></p><div class="foot"><span class="sub"></span><button type="button" class="btn" data-act="unrecord">취소</button><button class="btn pri">동의하고 추가</button></div></form></dialog>
 <dialog id="pick" aria-label="폴더 선택"><div class="path"></div><div class="list"></div><div class="foot"><span class="sub"></span><button type="button" class="btn" data-act="unpick">취소</button><button type="button" class="btn pri" data-act="picked">선택</button></div></dialog>
 <dialog id="write" aria-label="입력"><form></form></dialog>
-<dialog id="link" aria-label="연결"><form></form></dialog>
+<dialog id="ev" aria-label="일정"><form></form></dialog>
 <dialog id="sure" aria-label="확인"></dialog>
+<div id="win" hidden><button type="button" class="icon" data-win="min" aria-label="최소화" title="최소화" data-i="min"></button><button type="button" class="icon" data-win="max" aria-label="최대화" title="최대화" data-i="max"></button><button type="button" class="icon" data-win="close" aria-label="닫기" title="닫기" data-i="x"></button></div>
 <div id="menu" class="float" role="menu" hidden></div>
 <div id="toast" class="toast" role="status" hidden></div>
 <div id="tip" role="tooltip" hidden></div>

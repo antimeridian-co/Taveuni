@@ -1,5 +1,5 @@
 // 캐릭터. 몸은 미리 그려 둔 그림이고, 눈과 움직임은 화면에서 만든다.
-// <ai-figure class="face busy" who="dev">: busy는 일하는 중, need는 디렉터를 기다리는 중, big은 그림자까지 있는 큰 모습, play는 손으로 만질 수 있는 것.
+// <ai-figure class="face busy" who="dev">: busy는 일하는 중, need는 사용자를 기다리는 중, big은 그림자까지 있는 큰 모습, play는 손으로 만질 수 있는 것.
 // 유리구슬은 구르고 튀고, 떡은 늘어나고 출렁인다. 어느 쪽으로 보일지는 dress로 정한다.
 import { cast, version } from './cast.js';
 

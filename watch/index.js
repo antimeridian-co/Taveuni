@@ -1,4 +1,5 @@
-// 이 컴퓨터를 지켜본다. 여기서는 재기만 한다. 끄거나 늦추는 일은 care가 디렉터가 눌렀을 때만 한다.
+// 이 컴퓨터를 지켜본다. 여기서는 재기만 한다. 끄거나 늦추는 일은 care가 사용자가 눌렀을 때만 한다.
+import { tr } from '../public/lang.js';
 import fs from 'node:fs';
 import { uptime } from 'node:os';
 import path from 'node:path';
@@ -10,8 +11,8 @@ import { live, files, fresh, scan } from './claude.js';
 import { clear } from '../care/index.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url)), exe = path.join(here, 'meter.exe');
-const NAMES = { 'robloxstudiobeta.exe': 'Roblox Studio', 'robloxplayerbeta.exe': 'Roblox', 'memory compression': '압축된 메모리', 'claude.exe': 'Claude 앱', 'chatgpt.exe': 'ChatGPT', 'codex.exe': 'Codex', 'chrome.exe': 'Chrome', 'msedge.exe': 'Edge', 'msedgewebview2.exe': 'Edge WebView', 'msmpeng.exe': 'Windows 보안', 'svchost.exe': 'Windows 서비스', 'dwm.exe': 'Windows 화면', 'explorer.exe': '파일 탐색기', 'wmiprvse.exe': 'Windows 관리 서비스', 'secure system': '보안 영역', 'system': 'Windows 커널 작업', 'csrss.exe': 'Windows 기본 작업', 'swarm-exe.exe': 'V-Ray Swarm', 'node.exe': 'Node', 'discord.exe': 'Discord', 'googledrivefs.exe': 'Google Drive', 'onedrive.exe': 'OneDrive', 'onedrive.sync.service.exe': 'OneDrive', 'rhino.exe': 'Rhino', 'blender.exe': 'Blender', 'python.exe': 'Python', 'node.exe': 'Node', 'photoshop.exe': 'Photoshop', 'searchindexer.exe': 'Windows 검색', 'ollama.exe': 'Ollama',
-  'google chrome': 'Chrome', 'microsoft edge': 'Edge', windowserver: '맥 화면', mds: 'Spotlight 색인', mds_stores: 'Spotlight 색인', mdworker: 'Spotlight 색인', mdworker_shared: 'Spotlight 색인', cloudd: 'iCloud 동기화', bird: 'iCloud 동기화', fileproviderd: 'iCloud 동기화', xprotectservice: '맥 보안', syspolicyd: '맥 보안', photoanalysisd: '사진 분석', mediaanalysisd: '사진 분석', backupd: 'Time Machine', node: 'Node' };
+const NAMES = { 'robloxstudiobeta.exe': 'Roblox Studio', 'robloxplayerbeta.exe': 'Roblox', 'memory compression': tr`압축된 메모리`, 'claude.exe': tr`Claude 앱`, 'chatgpt.exe': 'ChatGPT', 'codex.exe': 'Codex', 'chrome.exe': 'Chrome', 'msedge.exe': 'Edge', 'msedgewebview2.exe': 'Edge WebView', 'msmpeng.exe': tr`Windows 보안`, 'svchost.exe': tr`Windows 서비스`, 'dwm.exe': tr`Windows 화면`, 'explorer.exe': tr`파일 탐색기`, 'wmiprvse.exe': tr`Windows 관리 서비스`, 'secure system': tr`보안 영역`, 'system': tr`Windows 커널 작업`, 'csrss.exe': tr`Windows 기본 작업`, 'swarm-exe.exe': 'V-Ray Swarm', 'node.exe': 'Node', 'discord.exe': 'Discord', 'googledrivefs.exe': 'Google Drive', 'onedrive.exe': 'OneDrive', 'onedrive.sync.service.exe': 'OneDrive', 'rhino.exe': 'Rhino', 'blender.exe': 'Blender', 'python.exe': 'Python', 'node.exe': 'Node', 'photoshop.exe': 'Photoshop', 'searchindexer.exe': tr`Windows 검색`, 'ollama.exe': 'Ollama',
+  'google chrome': 'Chrome', 'microsoft edge': 'Edge', windowserver: tr`맥 화면`, mds: tr`Spotlight 색인`, mds_stores: tr`Spotlight 색인`, mdworker: tr`Spotlight 색인`, mdworker_shared: tr`Spotlight 색인`, cloudd: tr`iCloud 동기화`, bird: tr`iCloud 동기화`, fileproviderd: tr`iCloud 동기화`, xprotectservice: tr`맥 보안`, syspolicyd: tr`맥 보안`, photoanalysisd: tr`사진 분석`, mediaanalysisd: tr`사진 분석`, backupd: 'Time Machine', node: 'Node' };
 const HELP = new Set(['conhost.exe', 'cmd.exe', 'bash.exe', 'sh.exe', 'claude.exe', 'studiomcp.exe', 'powershell.exe', 'pwsh.exe', 'tail.exe', 'sleep.exe', 'timeout.exe', 'zsh', 'bash', 'sh', 'claude', 'tail', 'sleep', 'login']), WINDOWED = /^(robloxstudiobeta|rhino|blender|photoshop|unity)\.exe$/i;
 const pretty = n => NAMES[n.toLowerCase()] ?? n.replace(/\.exe$/i, ''), title = s => s.replace(/ - (Roblox Studio|Rhinoceros.*|Blender.*|Adobe Photoshop.*)$/, '').replace(/^\*?\s*[A-Z]:\\.*\\/, '').replace(/^(RobloxStudio|Roblox Studio|Blender|Rhino.*|Untitled)$/, '');
 const add = (a, p) => { a[0] += p.cpu; a[1] += p.mem; a[2] += p.gpu; a[3] += p.vram; return a; }, zero = () => [0, 0, 0, 0], r1 = a => a.map(v => Math.round(v * 10) / 10);
@@ -48,9 +49,9 @@ export class Watch {
     if (!this.ready) this.day();
   }
   stop() { this.meter?.kill(); this.meter = null; this.now = null; this.past = []; }
-  once(tab) { return new Promise((r, x) => { const late = setTimeout(() => { this.close(b, 5000); x(new Error('재지 못함')); }, 20_000), b = m => { if (m.t !== tab) return; clearTimeout(late); this.close(b, 5000); r(m); }; this.open(b, tab); }); }
+  once(tab) { return new Promise((r, x) => { const late = setTimeout(() => { this.close(b, 5000); x(new Error(tr`재지 못함`)); }, 20_000), b = m => { if (m.t !== tab) return; clearTimeout(late); this.close(b, 5000); r(m); }; this.open(b, tab); }); }
   // 화면을 열지 않아도 한 번 잰다. 프로세서는 두 번 재야 나온다.
-  glance() { return new Promise((r, x) => { let n = 0; const end = v => { clearTimeout(late); this.close(b, 5000); v ? r(v) : x(new Error('재지 못함')); }, b = m => { if (m.t === 'pc' && ++n > 2) end(m); }, late = setTimeout(() => end(this.now), 20_000); this.open(b, 'use'); }); }
+  glance() { return new Promise((r, x) => { let n = 0; const end = v => { clearTimeout(late); this.close(b, 5000); v ? r(v) : x(new Error(tr`재지 못함`)); }, b = m => { if (m.t === 'pc' && ++n > 2) end(m); }, late = setTimeout(() => end(this.now), 20_000); this.open(b, 'use'); }); }
 
   // 지난 24시간의 기록은 처음 한 번만 일꾼 넷이 훑고, 그 뒤로는 늘어난 만큼만 읽는다.
   day() {
@@ -87,7 +88,7 @@ export class Watch {
         for (const c of kids.get(p.id) ?? []) if (!roots.has(c.id)) stack.push(c);
       }
       const inside = s.cwd?.toLowerCase().startsWith(this.home.toLowerCase());
-      return { id: s.id, name: inside ? (/home.desk$/i.test(s.cwd) ? '비서' : path.basename(s.cwd)) : s.name || path.basename(s.cwd), dir: inside ? 'Taveuni' : path.basename(s.cwd), busy: s.busy, since: s.since, pid: s.pid, own, made: [...made.values()].sort((a, b) => b.use[1] - a.use[1]).map(g => ({ ...g, use: r1(g.use) })), hands: [] };
+      return { id: s.id, name: inside ? (/home.desk$/i.test(s.cwd) ? tr`비서` : path.basename(s.cwd)) : s.name || path.basename(s.cwd), dir: inside ? 'Taveuni' : path.basename(s.cwd), busy: s.busy, since: s.since, pid: s.pid, own, made: [...made.values()].sort((a, b) => b.use[1] - a.use[1]).map(g => ({ ...g, use: r1(g.use) })), hands: [] };
     });
     const byId = new Map(S.map(s => [s.id, s])), studios = {}, winNames = {}, names = {};
     for (const r of this.runs.values()) { Object.assign(studios, r.s.studios); Object.assign(winNames, r.s.wins); if (r.s.name) names[r.id] = r.s.name; }
@@ -105,12 +106,12 @@ export class Watch {
     // 어느 세션이 무엇을 조작했는지
     const now = m.t, H = new Map(); this.screen = null;
     for (const r of this.runs.values()) for (const e of r.s.log) {
-      let k, n, t = ''; if (e.k.startsWith('studio:')) { n = 'Roblox Studio'; t = studios[e.k.slice(7)] ?? ''; } else if (e.k === 'screen') n = '화면 전체'; else if (e.k === 'pane') n = 'Claude 내장 브라우저'; else { n = pretty(e.k.slice(4)); if (WINDOWED.test(e.k.slice(4))) t = title(winNames[`${e.k}|${e.win}`] ?? ''); }
-      k = t ? `${n}|${t}` : n; const h = H.get(k) ?? H.set(k, { k, name: n, title: t, lanes: new Map() }).get(k), l = h.lanes.get(r.id) ?? h.lanes.set(r.id, { id: r.id, name: byId.get(r.id)?.name ?? names[r.id] ?? '이름 없는 세션', on: byId.has(r.id), ev: [], n: 0, no: 0, last: 0, what: '', now: false }).get(r.id);
+      let k, n, t = ''; if (e.k.startsWith('studio:')) { n = 'Roblox Studio'; t = studios[e.k.slice(7)] ?? ''; } else if (e.k === 'screen') n = tr`화면 전체`; else if (e.k === 'pane') n = tr`Claude 내장 브라우저`; else { n = pretty(e.k.slice(4)); if (WINDOWED.test(e.k.slice(4))) t = title(winNames[`${e.k}|${e.win}`] ?? ''); }
+      k = t ? `${n}|${t}` : n; const h = H.get(k) ?? H.set(k, { k, name: n, title: t, lanes: new Map() }).get(k), l = h.lanes.get(r.id) ?? h.lanes.set(r.id, { id: r.id, name: byId.get(r.id)?.name ?? names[r.id] ?? tr`이름 없는 세션`, on: byId.has(r.id), ev: [], n: 0, no: 0, last: 0, what: '', now: false }).get(r.id);
       const on = !e.to && now - e.from < 180_000 && byId.get(r.id)?.busy, to = e.to || (on ? now : e.from + 2000);
-      if (e.no) l.no++; else l.n++; if (to >= l.last) { l.last = to; l.what = e.no ? '대기' : e.what; } if (on) l.now = true;
+      if (e.no) l.no++; else l.n++; if (to >= l.last) { l.last = to; l.what = e.no ? tr`대기` : e.what; } if (on) l.now = true;
       l.ev.push([e.from, to, e.no ? 2 : e.act ? 1 : 0]);
-      if (e.cu && !e.no && e.what !== '화면 제어 끝' && now - to < 120_000 && (!this.screen || to > this.screen.last) && !(r.s.log.at(-1)?.what === '화면 제어 끝')) this.screen = { id: r.id, name: l.name, last: to, on, what: e.what, k };
+      if (e.cu && !e.no && e.what !== tr`화면 제어 끝` && now - to < 120_000 && (!this.screen || to > this.screen.last) && !(r.s.log.at(-1)?.what === tr`화면 제어 끝`)) this.screen = { id: r.id, name: l.name, last: to, on, what: e.what, k };
     }
     for (const h of H.values()) for (const l of h.lanes.values()) { l.ev.sort((a, b) => a[0] - b[0]); const o = []; for (const e of l.ev) { const p = o.at(-1); if (p && p[2] === e[2] && e[0] - p[1] < 8000) p[1] = Math.max(p[1], e[1]); else o.push([...e]); } l.ev = o; }
     const mine = new Map(); // 마지막으로 조작한 세션에 그 프로그램의 사용량을 붙인다

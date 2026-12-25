@@ -1,4 +1,5 @@
 // 아이콘, 얼굴, 그리고 화면을 필요한 만큼만 고쳐 그리는 도구.
+import { tr } from './lang.js';
 import { cast } from './cast.js';
 import './figure.js';
 
@@ -11,6 +12,7 @@ const icons = {
   more: '<g fill="currentColor" stroke="none"><circle cx="4" cy="9" r="1.400"/><circle cx="9" cy="9" r="1.400"/><circle cx="14" cy="9" r="1.400"/></g>', copy: '<rect x="6.500" y="6.500" width="8" height="8.500" rx="1.800"/><path d="M11.500 4.500V4.300A1.800 1.800 0 0 0 9.700 2.500H4.800A1.800 1.800 0 0 0 3 4.300v5.400a1.800 1.800 0 0 0 1.800 1.800h.200"/>',
   point: '<path d="m4 3.500 10.500 4.300-4.600 1.600-1.700 4.600z"/>', desk: '<rect x="2.500" y="3.500" width="13" height="8.500" rx="1.500"/><path d="M6.500 15h5M9 12v3"/>', phone: '<rect x="5" y="2.500" width="8" height="13" rx="1.800"/><path d="M8.200 13.200h1.600"/>', past: '<path d="M3.200 9a5.800 5.800 0 1 0 1.900-4.300L3.200 6.400M3.200 3.200v3.200h3.200M9 6v3.200l2.200 1.300"/>',
   trash: '<path d="M3.500 5h11M7 5V3.300h4V5M5 5l.7 9.200h6.600L13 5M7.700 7.800v3.700M10.300 7.800v3.700"/>', code: '<path d="M6.500 5.500 3 9l3.500 3.500M11.500 5.500 15 9l-3.500 3.500"/>', spark: '<path d="M9 2.800c.6 3.700 2.500 5.600 6.200 6.200-3.700.6-5.600 2.500-6.200 6.200-.6-3.700-2.500-5.600-6.200-6.200C6.500 8.400 8.400 6.500 9 2.800Z"/>',
+  cal: '<rect x="2.500" y="3.500" width="13" height="12" rx="2.500"/><path d="M2.500 7.500h13M6 2v2.500M12 2v2.500"/>', min: '<path d="M4.500 9h9"/>', back1: '<rect x="4" y="6" width="8" height="8" rx="1.500"/><path d="M6.500 6V5A1.500 1.500 0 0 1 8 3.500h5A1.500 1.500 0 0 1 14.500 5v5a1.500 1.500 0 0 1-1.500 1.500h-1"/>', max: '<rect x="4.500" y="4.500" width="9" height="9" rx="1.500"/>', send: '<path d="M15.500 2.500 2.800 7.300l5 2.900 2.900 5zM7.800 10.200l3.400-3.400"/>',
   gear: '<path d="M3 5.500h7M13.500 5.500H15M3 12.500h1.500M8 12.500h7"/><circle cx="11.700" cy="5.500" r="1.800"/><circle cx="6.200" cy="12.500" r="1.800"/>',
   app: '<rect x="2.5" y="3" width="13" height="12" rx="2.5"/><path d="M2.5 7h13"/>',
   book: '<path d="M4 3.500h8.500A1.500 1.500 0 0 1 14 5v10H5.500A1.500 1.500 0 0 1 4 13.500zM4 13.500A1.500 1.500 0 0 1 5.500 12H14M7 6.500h4"/>',
@@ -19,9 +21,9 @@ const icons = {
 export const ic = n => `<svg class="ic" viewBox="0 0 18 18" aria-hidden="true">${icons[n]}</svg>`;
 
 // 사람마다 유리구슬과 떡 두 모습이 있다. 페르소나는 만든 차례대로 여섯 가지를 돌려 쓴다.
-let selves = [];
-export const setSelves = ids => { selves = ids; };
-export const art = id => (id.startsWith('me') ? `me${Math.max(0, selves.indexOf(id)) % 6}` : id);
+let selves = [], arts = {};
+export const setSelves = (ids, own = {}) => { selves = ids; arts = own; };
+export const art = id => arts[id] ?? (id.startsWith('me') ? `me${Math.max(0, selves.indexOf(id)) % 6}` : id);
 export const face = (id, state = '', kind = '') => {
   const who = art(id);
   return cast[who] ? `<ai-figure class="face ${state}" who="${who}"${kind && ` kind="${kind}"`}></ai-figure>` : `<span class="face d ${state}">${ic(id)}</span>`;
@@ -63,7 +65,7 @@ function refocus(el) {
   return sel ? fresh => (fresh.matches(sel) ? fresh : fresh.querySelector(sel))?.focus({ preventScroll: true }) : null;
 }
 
-export const diffRows = d => `<div class="diff" tabindex="0" role="region" aria-label="바뀌는 줄">${d.lines.map(([k, s], n) => `<span class="${{ '-': 'd', '+': 'a', '…': 'gap' }[k] ?? ''}"><s>${d.at?.[n] || ''}</s><i>${k === '-' ? '−' : k === '…' ? '' : k}</i>${k === '…' ? '⋯' : s.replace(/[&<>]/g, c => `&#${c.charCodeAt(0)};`) || ' '}</span>`).join('')}${d.more ? `<span class="gap"><s></s><i></i>${d.more}줄 더 있음</span>` : ''}</div>`;
+export const diffRows = d => `<div class="diff" tabindex="0" role="region" aria-label="${tr`바뀌는 줄`}">${d.lines.map(([k, s], n) => `<span class="${{ '-': 'd', '+': 'a', '…': 'gap' }[k] ?? ''}"><s>${d.at?.[n] || ''}</s><i>${k === '-' ? '−' : k === '…' ? '' : k}</i>${k === '…' ? '⋯' : s.replace(/[&<>]/g, c => `&#${c.charCodeAt(0)};`) || ' '}</span>`).join('')}${d.more ? `<span class="gap"><s></s><i></i>${tr`${d.more}줄 더 있음`}</span>` : ''}</div>`;
 export const count = d => `<span class="n2">${d.plus ? `<b class="p">+${d.plus}</b>` : ''}${d.minus ? `<b class="m">−${d.minus}</b>` : ''}</span>`;
 
 // 코드에 색을 입힌다. 순서대로 주석, 글자, 숫자, 이름, 그 밖의 정해진 말.

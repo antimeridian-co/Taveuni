@@ -1,4 +1,5 @@
 // 첨부한 문서에서 글을 꺼낸다. 워드, 파워포인트, 엑셀, 한글(hwpx)은 압축된 XML이라 풀어서 읽고, PDF는 AI에게 그대로 건넨다.
+import { tr } from '../public/lang.js';
 import zlib from 'node:zlib';
 import path from 'node:path';
 
@@ -28,11 +29,11 @@ const nth = (z, re) => [...z.keys()].filter(k => re.test(k)).sort((a, b) => a.lo
 
 const OFFICE = {
   '.docx': z => lines(z.get('word/document.xml')(), 'w:p'),
-  '.pptx': z => nth(z, /^ppt\/slides\/slide\d+\.xml$/).map((k, i) => `[${i + 1}쪽]\n${lines(z.get(k)(), 'a:p')}`).join('\n\n'),
+  '.pptx': z => nth(z, /^ppt\/slides\/slide\d+\.xml$/).map((k, i) => tr`[${i + 1}쪽]\n${lines(z.get(k)(), 'a:p')}`).join('\n\n'),
   '.hwpx': z => nth(z, /^Contents\/section\d+\.xml$/i).map(k => lines(z.get(k)(), 'hp:p')).join('\n'),
   '.xlsx': z => {
     const S = z.has('xl/sharedStrings.xml') ? [...z.get('xl/sharedStrings.xml')().matchAll(/<si>([\s\S]*?)<\/si>/g)].map(m => plain(m[1])) : [];
-    return nth(z, /^xl\/worksheets\/sheet\d+\.xml$/).map((k, i) => `[시트 ${i + 1}]\n${[...z.get(k)().matchAll(/<row[ >][\s\S]*?<\/row>/g)].map(r => [...r[0].matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)].map(([, a, v = '']) => { const n = v.match(/<v>([\s\S]*?)<\/v>/)?.[1] ?? ''; return /t="s"/.test(a) ? S[+n] ?? '' : /inlineStr/.test(a) ? plain(v) : plain(n); }).join('\t')).join('\n')}`).join('\n\n');
+    return nth(z, /^xl\/worksheets\/sheet\d+\.xml$/).map((k, i) => tr`[시트 ${i + 1}]\n${[...z.get(k)().matchAll(/<row[ >][\s\S]*?<\/row>/g)].map(r => [...r[0].matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)].map(([, a, v = '']) => { const n = v.match(/<v>([\s\S]*?)<\/v>/)?.[1] ?? ''; return /t="s"/.test(a) ? S[+n] ?? '' : /inlineStr/.test(a) ? plain(v) : plain(n); }).join('\t')).join('\n')}`).join('\n\n');
   },
 };
 
@@ -40,10 +41,10 @@ const OFFICE = {
 export function paper(name, b) {
   const ext = path.extname(name).toLowerCase();
   try {
-    if (ext === '.pdf') return b.subarray(0, 1024).includes('%PDF-') ? { pdf: true } : { error: '깨진 PDF입니다.' };
+    if (ext === '.pdf') return b.subarray(0, 1024).includes('%PDF-') ? { pdf: true } : { error: tr`깨진 PDF입니다.` };
     const text = OFFICE[ext] ? OFFICE[ext](unzip(b)) : PLAIN.test(ext) ? decode(b) : null;
-    if (text === null) return { error: ext === '.hwp' ? 'hwp는 hwpx나 PDF로 저장해 첨부하세요.' : '읽을 수 없는 형식입니다.' };
-    if (!text.trim()) return { error: '글이 없습니다.' };
-    return { text: text.length > MOST ? `${text.slice(0, MOST)}\n(뒤가 더 있다)` : text };
-  } catch { return { error: '읽지 못했습니다.' }; }
+    if (text === null) return { error: ext === '.hwp' ? tr`hwp는 hwpx나 PDF로 저장해 첨부하세요.` : tr`읽을 수 없는 형식입니다.` };
+    if (!text.trim()) return { error: tr`글이 없습니다.` };
+    return { text: text.length > MOST ? tr`${text.slice(0, MOST)}\n(뒤가 더 있다)` : text };
+  } catch { return { error: tr`읽지 못했습니다.` }; }
 }

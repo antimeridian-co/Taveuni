@@ -1,4 +1,5 @@
 // 맥에서 자원을 잰다. 맥에 들어 있는 명령을 2초마다 부르고 윈도우용 meter.exe와 같은 모양으로 알린다.
+import { tr } from '../public/lang.js';
 import os from 'node:os';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
@@ -12,7 +13,7 @@ export function readVm(t) { const size = +(t.match(/page size of (\d+)/)?.[1] ??
 export const readGpu = t => Math.max(0, ...[...t.matchAll(/"Device Utilization %"=(\d+)/g)].map(m => +m[1]));
 export const readOpen = t => [...t.matchAll(/pid = (\d+)[^\n]*?type="(\w+)"/g)].filter(m => m[2] === 'Foreground').map(m => +m[1]);
 // 도우미 프로그램은 그것을 품은 앱의 이름으로 묶는다
-export function called(exe) { const app = exe.match(/^.*?([^/]+)\.app(\/|$)/)?.[1]; if (app) return app === 'Claude' ? 'Claude 앱' : app; if (/\/claude\/(versions\/)?[\d.]+$/.test(exe)) return 'claude'; return path.posix.basename(exe).replace(/^-/, ''); }
+export function called(exe) { const app = exe.match(/^.*?([^/]+)\.app(\/|$)/)?.[1]; if (app) return app === 'Claude' ? tr`Claude 앱` : app; if (/\/claude\/(versions\/)?[\d.]+$/.test(exe)) return 'claude'; return path.posix.basename(exe).replace(/^-/, ''); }
 
 export function meter(each) {
   let off = false, last = null, core = null, mem = new Map(), round = 0; const known = new Set(), n = os.cpus().length;

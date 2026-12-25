@@ -1,4 +1,5 @@
 // 방이 일할 폴더를 고른다. 시스템 폴더, 비밀이 든 폴더, 드라이브 전체는 고를 수 없다.
+import { tr, place } from '../public/lang.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -14,9 +15,9 @@ const dot = p => p.split(/[\\/]/).some(x => x.startsWith('.') || x.startsWith('$
 // 고를 수 있으면 { dir }, 아니면 { error }
 export function check(dir, own) {
   let real;
-  try { real = fs.realpathSync.native(path.resolve(String(dir))); if (!fs.statSync(real).isDirectory()) throw 0; } catch { return { error: '폴더를 찾지 못했습니다.' }; }
-  if (path.dirname(real) === real || low(real) === low(home) || within(home, real)) return { error: '더 안쪽 폴더를 고르세요.' };
-  if (dot(real) || (CLOSED.some(c => within(real, c)) && !within(real, TEMP)) || own.some(c => within(real, c) || within(c, real))) return { error: '이 폴더는 연결할 수 없습니다.' };
+  try { real = fs.realpathSync.native(path.resolve(String(dir))); if (!fs.statSync(real).isDirectory()) throw 0; } catch { return { error: tr`폴더를 찾지 못했습니다.` }; }
+  if (path.dirname(real) === real || low(real) === low(home) || within(home, real)) return { error: tr`더 안쪽 폴더를 고르세요.` };
+  if (dot(real) || (CLOSED.some(c => within(real, c)) && !within(real, TEMP)) || own.some(c => within(real, c) || within(c, real))) return { error: tr`이 폴더는 연결할 수 없습니다.` };
   return { dir: real };
 }
 // 한 단계씩 열어 보기. 맨 위에서는 드라이브와 자주 쓰는 폴더를 보인다.
@@ -27,7 +28,7 @@ export function browse(dir) {
   }
   const at = path.resolve(String(dir));
   let list = [];
-  try { list = fs.readdirSync(at, { withFileTypes: true }).filter(e => e.isDirectory() && !dot(e.name) && !CLOSED.some(c => within(path.join(at, e.name), c))).map(e => ({ dir: path.join(at, e.name), name: e.name })).sort((a, b) => a.name.localeCompare(b.name, 'ko', { numeric: true })).slice(0, 400); } catch { return { dir: at, up: path.dirname(at), list: [], error: '열 수 없는 폴더입니다.' }; }
+  try { list = fs.readdirSync(at, { withFileTypes: true }).filter(e => e.isDirectory() && !dot(e.name) && !CLOSED.some(c => within(path.join(at, e.name), c))).map(e => ({ dir: path.join(at, e.name), name: e.name })).sort((a, b) => a.name.localeCompare(b.name, place, { numeric: true })).slice(0, 400); } catch { return { dir: at, up: path.dirname(at), list: [], error: tr`열 수 없는 폴더입니다.` }; }
   return { dir: at, up: path.dirname(at) === at ? '' : path.dirname(at), list };
 }
 // 폴더의 지침 파일과 Git 상태. 읽기만 한다.

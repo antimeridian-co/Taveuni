@@ -1,4 +1,5 @@
 // 윈도우에서 하는 일. 실제 동작은 care.exe가 하고, 여기서는 부르고 답을 읽는다. mac.js와 같은 이름의 함수를 내보낸다.
+import { tr, word } from '../public/lang.js';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -20,12 +21,12 @@ function run(args, lines = [], each) {
 const has = p => { try { return fs.statSync(p); } catch { return null; } }, ls = p => { try { return fs.readdirSync(p, { withFileTypes: true }); } catch { return []; } };
 
 export async function disks() {
-  return (await run(['disks'])).filter(c => c[0] === 'V').map(([, at, name, total, free, model, kind, health, bin, num, room, out]) => ({ id: at.slice(0, 2), at, name: name || (out === '1' ? '이동식 디스크' : '디스크'), total: +total, free: +free, model, kind, health: health === '' ? '' : ['정상', '주의', '이상'][health] ?? '', bin: +bin, num: +num, room: +room }));
+  return (await run(['disks'])).filter(c => c[0] === 'V').map(([, at, name, total, free, model, kind, health, bin, num, room, out]) => ({ id: at.slice(0, 2), at, name: name || (out === '1' ? tr`이동식 디스크` : tr`디스크`), total: +total, free: +free, model, kind, health: health === '' ? '' : [tr`정상`, tr`주의`, tr`이상`][health] ?? '', bin: +bin, num: +num, room: +room }));
 }
 export const scan = (d, min, each) => { const job = run(['scan', d.id, String(min)], [], c => { each(c); return false; }), p = run.last; return { job, stop: () => p.kill() }; };
 export const sum = (list, days, self) => run(['sum', String(days), self ? '1' : '0'], list).then(o => new Map(o.map(([, p, size, n]) => [p, { size: +size, n: +n }])));
 export const wipe = (list, days, self, tell) => run(['wipe', String(days), self ? '1' : '0'], list, c => { if (c[0] === 'P') { tell?.(+c[2]); return false; } }).then(o => o.reduce((r, [, , size, n, kept]) => ({ size: r.size + +size, n: r.n + +n, kept: r.kept + +kept }), { size: 0, n: 0, kept: 0 }));
-const pairs = o => o.map(([ok, a, b]) => ({ ok: ok === 'ok', at: a, more: b ?? '' }));
+const pairs = o => o.map(([ok, a, b]) => ({ ok: ok === 'ok', at: a, more: word(b ?? '') }));
 export const trash = list => run(['trash'], list).then(pairs);
 export const restore = list => run(['restore'], list).then(pairs);
 export const inBin = d => run(['bin'], [d.at]).then(o => o.map(([, from, size, at]) => ({ from, size: +size, at: +at })));
@@ -53,11 +54,24 @@ export async function apps() {
 // 프로그램을 지우는 일은 그 프로그램의 지우기 창이나 윈도우가 맡는다.
 export async function cut(a) {
   if (a.store) return new Promise(r => execFile('powershell', ['-NoProfile', '-NonInteractive', '-Command', `Remove-AppxPackage -Package '${a.id.slice(2).replace(/[^\w.~-]/g, '')}'`], { windowsHide: true, timeout: 120_000 }, (e, o, err) => r({ ok: !e, done: !e, why: e ? String(err).split('\n')[0].slice(0, 160) : '' })));
-  const [[ok, why] = ['no', '']] = await run(['cut', a.id]); return { ok: ok === 'ok', done: false, why: ok === 'ok' ? '' : why };
+  const [[ok, why] = ['no', '']] = await run(['cut', a.id]); return { ok: ok === 'ok', done: false, why: ok === 'ok' ? '' : word(why ?? '') };
 }
 export const starts = () => run(['starts']).then(o => o.map(([, id, name, cmd, on, can1]) => ({ id, name, cmd, on: on === '1', can: can1 === '1', exe: id[0] === 'p' ? '' : (cmd.match(/^"([^"]+)"|^(.+?\.exe)/i)?.slice(1).find(Boolean) ?? cmd), fam: id[0] === 'p' ? cmd : '' })));
-export const start = (id, on) => run(['start', id, on ? 'on' : 'off']).then(([[ok, why] = ['no', '']]) => ({ ok: ok === 'ok', why }));
+export const start = (id, on) => run(['start', id, on ? 'on' : 'off']).then(([[ok, why] = ['no', '']]) => ({ ok: ok === 'ok', why: word(why ?? '') }));
+// ---- 서비스, 예약 작업, 비정상 종료, 드라이브의 온도와 수명
+const real = m => (/^(microsoft|windows)/i.test(m) ? 'Microsoft' : m);
+export const services = () => run(['services']).then(o => o.filter(c => c[0] === 'S').map(([, id, name, on, start, late, exe1, maker, stop]) => ({ id, name: name.replace(` (${id})`, ''), on: on === '1', how: start === '4' ? 'off' : start === '2' ? 'auto' : 'hand', late: late === '1', exe: exe1, maker: real(maker), stop: stop === '1' })));
+export const service = (id, how) => run(['service', id, how]).then(([[ok, why] = ['no', '']]) => ({ ok: ok === 'ok', why: why === 'stop' ? '' : word(why ?? ''), off: why === 'stop' }));
+export const tasks = () => run(['tasks']).then(o => o.filter(c => c[0] === 'T' && !/^\\SoftLanding\\/i.test(c[1])).map(([, id, name, on, next, last, exe1, maker]) => ({ id, name: name.replace(/[-_]?S-1-5-[\d-]+$/, '').replace(/\{[\w-]+\}$/, ''), on: on === '1', next: +next, last: +last, exe: exe1, maker: real(maker) })));
+export const task = (id, on) => run(['task', id, on ? 'on' : 'off']).then(([[ok, why] = ['no', '']]) => ({ ok: ok === 'ok', why: why === 'stop' ? '' : word(why ?? ''), off: why === 'stop' }));
+export const stops = () => run(['stops']).then(o => o.filter(c => c[0] === 'Z').map(([, at, kind, code, file]) => ({ at: +at, kind, code: code ? `0x${parseInt(code, 16).toString(16).toUpperCase()}` : '', file })));
+export const vitals = () => run(['drives']).then(o => o.filter(c => c[0] === 'H').map(([, , name, temp, hours, used, spare, wrote, bad]) => ({ name: name.replace(/\s+/g, ' '), temp: +temp, hours: +hours, used: +used, spare: +spare, wrote: +wrote, bad: +bad })));
+export const card = () => new Promise(r => execFile(path.join(W, 'System32', 'nvidia-smi.exe'), ['--query-gpu=name,temperature.gpu,fan.speed,power.draw', '--format=csv,noheader,nounits'], { windowsHide: true, timeout: 5000 }, (e, o) => r(e ? [] : String(o).trim().split('\n').map(l => l.split(',').map(s => s.trim())).map(([name, temp, fan, watt]) => ({ name, temp: +temp || 0, fan: +fan || 0, watt: Math.round(+watt) || 0 })))));
+export const pick = () => run(['pick']).then(o => o.map(c => c[1]));
+export { exe };
 export const settings = { start: 'ms-settings:startupapps', disk: 'ms-settings:storagesense', update: 'ms-settings:windowsupdate' };
+// 파일이나 주소를 늘 쓰는 프로그램으로 연다
+export const launch = p => { spawn('explorer.exe', [p], { detached: true, stdio: 'ignore' }).unref(); };
 export const open = u => { if (/^ms-settings:[\w-]+$/.test(u)) spawn('explorer.exe', [u], { detached: true, stdio: 'ignore' }).unref(); };
 export const reveal = p => { spawn('explorer.exe', has(p)?.isDirectory() ? [p] : [`/select,${p}`], { detached: true, stdio: 'ignore', windowsVerbatimArguments: false }).unref(); };
 
@@ -94,37 +108,28 @@ const CACHES = ['Cache', 'Code Cache', 'GPUCache', 'DawnGraphiteCache', 'DawnWeb
 const BROWSERS = [['Chrome', 'Google\\Chrome', 'chrome.exe'], ['Edge', 'Microsoft\\Edge', 'msedge.exe'], ['Brave', 'BraveSoftware\\Brave-Browser', 'brave.exe'], ['Whale', 'Naver\\Naver Whale', 'whale.exe'], ['Vivaldi', 'Vivaldi', 'vivaldi.exe']];
 export function junk() {
   const at = (...p) => p.filter(has), out = [
-    { id: 'gpu', name: '그래픽 셰이더 캐시', note: '게임과 3D 프로그램의 첫 실행이 잠깐 느려질 수 있습니다.', on: true, at: at(`${L}\\NVIDIA\\DXCache`, `${L}\\NVIDIA\\GLCache`, `${H}\\AppData\\LocalLow\\NVIDIA\\PerDriverVersion\\DXCache`, `${L}\\D3DSCache`, `${L}\\AMD\\DxCache`, `${L}\\AMD\\DxcCache`, `${L}\\AMD\\VkCache`, `${L}\\Intel\\ShaderCache`) },
-    { id: 'pip', name: 'Python 패키지 캐시', note: '필요할 때 다시 내려받습니다.', on: true, at: at(`${L}\\pip\\Cache`, `${L}\\pypoetry\\Cache`) },
-    { id: 'uv', name: 'uv 패키지 캐시', note: '필요할 때 다시 내려받습니다. 프로젝트가 쓰는 파일은 남아 실제로 비는 용량은 더 적을 수 있습니다.', on: true, at: at(`${L}\\uv\\cache`) },
-    { id: 'npm', name: 'Node 패키지 캐시', note: '필요할 때 다시 내려받습니다.', on: true, at: at(`${L}\\npm-cache\\_cacache`, `${L}\\npm-cache\\_logs`, `${L}\\Yarn\\Cache`, `${L}\\pnpm-cache`, `${H}\\.bun\\install\\cache`) },
-    { id: 'build', name: '그 밖의 개발 캐시', note: 'Gradle, NuGet, Go, Cargo. 다음 빌드 때 다시 내려받습니다.', at: at(`${H}\\.gradle\\caches`, `${L}\\NuGet\\v3-cache`, `${L}\\go-build`, `${H}\\.cargo\\registry\\cache`) },
-    { id: 'temp', name: '임시 파일', note: '일주일 넘게 바뀌지 않은 파일만 지웁니다.', on: true, days: 7, self: true, at: ls(os.tmpdir()).filter(f => !/^claude/i.test(f.name)).map(f => path.join(os.tmpdir(), f.name)) },
-    { id: 'crash', name: '오류 기록', note: '프로그램 오류 때 저장된 파일입니다.', on: true, at: at(`${L}\\CrashDumps`, `${L}\\Microsoft\\Windows\\WER\\ReportArchive`, `${L}\\Microsoft\\Windows\\WER\\ReportQueue`) },
-    { id: 'model', name: '내려받은 AI 모델', note: 'Hugging Face 모델입니다. 필요할 때 다시 내려받습니다.', at: at(`${H}\\.cache\\huggingface\\hub`, `${H}\\.cache\\torch\\hub`) },
+    { id: 'gpu', name: tr`그래픽 셰이더 캐시`, note: tr`게임과 3D 프로그램의 첫 실행이 잠깐 느려질 수 있습니다.`, on: true, at: at(`${L}\\NVIDIA\\DXCache`, `${L}\\NVIDIA\\GLCache`, `${H}\\AppData\\LocalLow\\NVIDIA\\PerDriverVersion\\DXCache`, `${L}\\D3DSCache`, `${L}\\AMD\\DxCache`, `${L}\\AMD\\DxcCache`, `${L}\\AMD\\VkCache`, `${L}\\Intel\\ShaderCache`) },
+    { id: 'pip', name: tr`Python 패키지 캐시`, note: tr`필요할 때 다시 내려받습니다.`, on: true, at: at(`${L}\\pip\\Cache`, `${L}\\pypoetry\\Cache`) },
+    { id: 'uv', name: tr`uv 패키지 캐시`, note: tr`필요할 때 다시 내려받습니다. 프로젝트가 쓰는 파일은 남아 실제로 비는 용량은 더 적을 수 있습니다.`, on: true, at: at(`${L}\\uv\\cache`) },
+    { id: 'npm', name: tr`Node 패키지 캐시`, note: tr`필요할 때 다시 내려받습니다.`, on: true, at: at(`${L}\\npm-cache\\_cacache`, `${L}\\npm-cache\\_logs`, `${L}\\Yarn\\Cache`, `${L}\\pnpm-cache`, `${H}\\.bun\\install\\cache`) },
+    { id: 'build', name: tr`그 밖의 개발 캐시`, note: tr`Gradle, NuGet, Go, Cargo. 다음 빌드 때 다시 내려받습니다.`, at: at(`${H}\\.gradle\\caches`, `${L}\\NuGet\\v3-cache`, `${L}\\go-build`, `${H}\\.cargo\\registry\\cache`) },
+    { id: 'temp', name: tr`임시 파일`, note: tr`일주일 넘게 바뀌지 않은 파일만 지웁니다.`, on: true, days: 7, self: true, at: ls(os.tmpdir()).filter(f => !/^claude/i.test(f.name)).map(f => path.join(os.tmpdir(), f.name)) },
+    { id: 'crash', name: tr`오류 기록`, note: tr`프로그램 오류 때 저장된 파일입니다.`, on: true, at: at(`${L}\\CrashDumps`, `${L}\\Microsoft\\Windows\\WER\\ReportArchive`, `${L}\\Microsoft\\Windows\\WER\\ReportQueue`) },
+    { id: 'model', name: tr`내려받은 AI 모델`, note: tr`Hugging Face 모델입니다. 필요할 때 다시 내려받습니다.`, at: at(`${H}\\.cache\\huggingface\\hub`, `${H}\\.cache\\torch\\hub`) },
   ];
   for (const [name, dir, proc] of BROWSERS) {
     const root = `${L}\\${dir}\\User Data`, all = ls(root).filter(d => d.isDirectory() && /^(Default|Profile \d+)$/.test(d.name)).flatMap(d => CACHES.map(c => path.join(root, d.name, c)));
-    if (all.length) out.push({ id: `b-${proc}`, name: `${name} 캐시`, note: '로그인과 방문 기록은 지우지 않습니다.', busy: [proc], at: at(...all, `${root}\\ShaderCache`, `${root}\\GrShaderCache`, `${root}\\GraphiteDawnCache`) });
+    if (all.length) out.push({ id: `b-${proc}`, name: tr`${name} 캐시`, note: tr`로그인과 방문 기록은 지우지 않습니다.`, busy: [proc], at: at(...all, `${root}\\ShaderCache`, `${root}\\GrShaderCache`, `${root}\\GraphiteDawnCache`) });
   }
   const electron = [A, L].flatMap(r => ls(r).filter(d => d.isDirectory() && !/claude|anthropic/i.test(d.name) && has(path.join(r, d.name, 'Cache', 'Cache_Data'))).map(d => [d.name, CACHES.map(c => path.join(r, d.name, c)).filter(has)]));
-  if (electron.length) out.push({ id: 'apps', name: '앱 캐시', note: electron.map(e => e[0]).slice(0, 6).join(', '), each: electron.map(([n, l]) => ({ busy: n.toLowerCase().replace(/[^a-z0-9]/g, ''), at: l })) });
+  if (electron.length) out.push({ id: 'apps', name: tr`앱 캐시`, note: electron.map(e => e[0]).slice(0, 6).join(', '), each: electron.map(([n, l]) => ({ busy: n.toLowerCase().replace(/[^a-z0-9]/g, ''), at: l })) });
   const get1 = path.join(H, 'Downloads'), old = Date.now() - 30 * 86400_000;
-  out.push({ id: 'setup', name: '오래된 설치 파일', note: '30일 넘은 설치 파일입니다. 휴지통으로 보냅니다.', trash: true, at: ls(get1).filter(f => f.isFile() && /\.(exe|msi|msix|msixbundle|iso|appx)$/i.test(f.name)).map(f => path.join(get1, f.name)).filter(p => (has(p)?.birthtimeMs ?? Infinity) < old) });
+  out.push({ id: 'setup', name: tr`오래된 설치 파일`, note: tr`30일 넘은 설치 파일입니다. 휴지통으로 보냅니다.`, trash: true, at: ls(get1).filter(f => f.isFile() && /\.(exe|msi|msix|msixbundle|iso|appx)$/i.test(f.name)).map(f => path.join(get1, f.name)).filter(p => (has(p)?.birthtimeMs ?? Infinity) < old) });
   return out.filter(j => j.at?.length || j.each?.length);
 }
 // 다시 만들 수 있는 폴더. 짝이 되는 파일이 곁에 있을 때만 그렇게 본다.
 export const REMAKE = { node_modules: ['package.json'], '.next': ['package.json'], '.turbo': ['package.json'], target: ['Cargo.toml', 'pom.xml'], '.venv': ['pyproject.toml', 'requirements.txt'], venv: ['pyproject.toml', 'requirements.txt'], Library: ['Assets', 'ProjectSettings'], DerivedDataCache: ['../Saved'], '.gradle': ['build.gradle', 'build.gradle.kts', 'settings.gradle'] };
 
-// ---- 알림 영역의 아이콘과 알림. each(무엇, 이름표, 앱 창을 앞으로 꺼냈는지)
-export function tray(ico, each) {
-  const p = spawn(exe, ['tray', ico], { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] }); let rest = ''; p.on('error', e => console.error(e)); p.stdin.on('error', () => {});
-  p.stdout.setEncoding('utf8').on('data', s => { const a = (rest + s).split(/\r?\n/); rest = a.pop(); for (const l of a) { const [k, x, y] = l.split('\t'); if (k === 'C') each('open', x, y === '1'); if (k === 'O') each('open', '', x === '1'); if (k === 'Q') each('quit'); if (k === 'S') each('shown', x); } });
-  const flat = s => String(s).replace(/[\t\r\n]+/g, ' '); return { say: (id, title, text) => p.stdin.write(`N\t${flat(id)}\t${flat(title).slice(0, 60)}\t${flat(text).slice(0, 240)}\n`), end: () => p.stdin.end() };
-}
-// 앱 창 열기. 크롬이나 엣지가 있으면 주소 줄 없는 창으로 연다.
-const BROWSER = [[E.ProgramFiles, 'Google\\Chrome\\Application\\chrome.exe'], [L, 'Google\\Chrome\\Application\\chrome.exe'], [E['ProgramFiles(x86)'], 'Microsoft\\Edge\\Application\\msedge.exe'], [E.ProgramFiles, 'Microsoft\\Edge\\Application\\msedge.exe']];
-export function window(url) { const b = BROWSER.map(([d, f]) => d && path.join(d, f)).find(f => f && has(f)); spawn(b ?? path.join(W, 'explorer.exe'), [b ? `--app=${url}` : url], { detached: true, stdio: 'ignore' }).unref(); }
 // 컴퓨터를 켤 때 함께 켜기. 설치한 앱은 여는 프로그램을, 받은 폴더에서 켠 앱은 서버를 적는다.
 const RUN = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run', OKS = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run', reg = (...a) => new Promise(r => execFile(path.join(W, 'System32', 'reg.exe'), a, { windowsHide: true }, (e, o) => r({ ok: !e, out: String(o ?? '') })));
 export async function boot(on, server) {

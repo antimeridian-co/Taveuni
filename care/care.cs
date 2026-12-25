@@ -288,41 +288,6 @@ static class Care
         }
     }
 
-    // ---- 알림 영역의 아이콘과 알림. 할 일은 한 줄씩 받고, 누른 것을 한 줄씩 알린다. 앱이 꺼지면 함께 사라진다.
-    [StructLayout(LayoutKind.Sequential)] struct Idle { public int size; public uint at; }
-    [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref Idle i);
-    [DllImport("shell32.dll")] static extern int SHQueryUserNotificationState(out int state);
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassNameW(IntPtr h, StringBuilder s, int n);
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowTextW(IntPtr h, StringBuilder s, int n);
-    // 열려 있는 앱 창을 앞으로 꺼낸다. 없으면 0.
-    static int Front()
-    {
-        int found = 0;
-        EnumWindows((h, l) =>
-        {
-            if (!IsWindowVisible(h)) return true; var s = new StringBuilder(300); GetWindowTextW(h, s, 300); if (!System.Text.RegularExpressions.Regex.IsMatch(s.ToString(), @"^(\(\d+\) )?Taveuni( - .+)?$")) return true;
-            var c = new StringBuilder(80); GetClassNameW(h, c, 80); if (!System.Text.RegularExpressions.Regex.IsMatch(c.ToString(), "^(Chrome_WidgetWin|MozillaWindow)")) return true;
-            if (IsIconic(h)) ShowWindow(h, 9); SetForegroundWindow(h); found = 1; return false;
-        }, IntPtr.Zero);
-        return found;
-    }
-    static void Tray(string ico)
-    {
-        var icon = new System.Windows.Forms.NotifyIcon { Text = "Taveuni", Icon = new Icon(ico, System.Windows.Forms.SystemInformation.SmallIconSize), Visible = true }; string id = ""; var wait = new Queue<string[]>();
-        var menu = new System.Windows.Forms.ContextMenuStrip(); menu.Items.Add("열기", null, (s, e) => Say("O", Front())); menu.Items.Add("끄기", null, (s, e) => Say("Q")); icon.ContextMenuStrip = menu;
-        icon.MouseClick += (s, e) => { if (e.Button == System.Windows.Forms.MouseButtons.Left) Say("O", Front()); }; icon.BalloonTipClicked += (s, e) => Say("C", id, Front()); icon.BalloonTipShown += (s, e) => Say("S", id);
-        // 자리에 없거나 전체 화면을 쓰는 동안에는 기다렸다가 알린다
-        var beat = new System.Windows.Forms.Timer { Interval = 2000, Enabled = true };
-        beat.Tick += (s, e) =>
-        {
-            lock (wait) if (wait.Count == 0) return; int state; var i = new Idle { size = 8 }; GetLastInputInfo(ref i); if (SHQueryUserNotificationState(out state) != 0 || state != 5 || unchecked((uint)Environment.TickCount - i.at) > 120000) return;
-            string[] x; lock (wait) x = wait.Dequeue(); id = x[1]; icon.ShowBalloonTip(10000, x[2], x[3], System.Windows.Forms.ToolTipIcon.None);
-        };
-        var hold = new System.Windows.Forms.Control(); GC.KeepAlive(hold.Handle);
-        new Thread(() => { foreach (string l in Lines()) { var x = l.Split('\t'); if (x[0] == "N" && x.Length > 3) lock (wait) wait.Enqueue(x); } hold.BeginInvoke((Action)(() => System.Windows.Forms.Application.Exit())); }) { IsBackground = true }.Start();
-        System.Windows.Forms.Application.Run(); icon.Visible = false; icon.Dispose();
-    }
-
     [STAThread]
     static int Main(string[] a)
     {
@@ -356,7 +321,15 @@ static class Care
                 case "starts": Starts(); break;
                 case "start": Start(a[1], a[2] == "on"); break;
                 case "disks": Disks(); break;
-                case "tray": Tray(a[1]); break;
+                case "find": Index.Run(a[1], a.Skip(2).ToArray()); break;
+                case "services": Sys.Services(Say); break;
+                case "service": Sys.Service(a[1], a[2], Say); break;
+                case "tasks": Sys.Tasks(Say); break;
+                case "task": Sys.Task(a[1], a[2] == "on", Say); break;
+                case "stops": Sys.Stops(Say); break;
+                case "drives": Sys.Drives(Say); break;
+                case "sleep": Sys.Sleep(); break;
+                case "pick": Sys.Pick(Say); break;
                 case "wake": Process.Start(new ProcessStartInfo(a[1], "\"" + a[2] + "\"") { WorkingDirectory = Path.GetDirectoryName(a[2]), UseShellExecute = false, CreateNoWindow = true }); break;
                 default: return 2;
             }

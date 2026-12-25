@@ -1,9 +1,10 @@
-// 컴퓨터를 돌본다. 저장 공간, 프로그램, 자동 실행, 작업 도구를 재고, 디렉터가 누른 것만 실제로 한다.
+// 컴퓨터를 돌본다. 저장 공간, 프로그램, 자동 실행, 작업 도구를 재고, 사용자가 누른 것만 실제로 한다.
 // 화면은 이름표(id)만 보내고, 무엇을 지울지는 언제나 여기서 다시 가린다. 되돌릴 수 있는 일은 되돌릴 수 있게 적어 둔다.
+import { tr, place } from '../public/lang.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
-import { put } from '../files.js';
+import { put } from '../core/files.js';
 import { look as repo } from './repos.js';
 import { TOOLS, probe } from './tools.js';
 import { speak } from './spec.js';
@@ -50,10 +51,10 @@ export class Care {
   keep() { put(this.file, JSON.stringify(this.log)); this.moved?.(); this.send({ t: 'did', list: this.did() }); }
   did() { return this.log.slice(0, 60).map(({ marks, was, ...l }) => ({ ...l, back: !l.undone && !!(marks?.length || was) })); }
   async undo(key) {
-    const l = this.log.find(x => x.id === key); if (!l || l.undone) return '되돌릴 수 없습니다.';
-    if (l.marks?.length) { const o = await os.restore(l.marks), no = o.filter(x => !x.ok); if (no.length === o.length) return no[0]?.more || '휴지통에 없습니다.'; l.undone = Date.now(); if (no.length) l.why = `${no.length}개는 되돌리지 못함`; for (const p of l.paths ?? []) this.shrink(p.at, -p.size); }
-    else if (l.was?.start) { const r = await os.start(l.was.start, l.was.on); if (!r.ok) return r.why || '바꾸지 못했습니다.'; l.undone = Date.now(); }
-    else return '되돌릴 수 없습니다.';
+    const l = this.log.find(x => x.id === key); if (!l || l.undone) return tr`되돌릴 수 없습니다.`;
+    if (l.marks?.length) { const o = await os.restore(l.marks), no = o.filter(x => !x.ok); if (no.length === o.length) return no[0]?.more || tr`휴지통에 없습니다.`; l.undone = Date.now(); if (no.length) l.why = tr`${no.length}개는 되돌리지 못함`; for (const p of l.paths ?? []) this.shrink(p.at, -p.size); }
+    else if (l.was?.start) { const r = await os.start(l.was.start, l.was.on); if (!r.ok) return r.why || tr`바꾸지 못했습니다.`; l.undone = Date.now(); }
+    else return tr`되돌릴 수 없습니다.`;
     this.add(l, -1); this.keep(); return '';
   }
 
@@ -61,13 +62,15 @@ export class Care {
   // 시스템과 프로그램이 쓰는 폴더는 안까지, 바탕 화면이나 문서 같은 폴더는 그 자체를 지킨다. 앱과 앱의 자료도 지킨다.
   held(p) {
     const at = os.same(p), near = d => inside(at, d) || inside(d, at);
-    if (path.parse(at).root === at) return '드라이브 전체';
-    if (this.mine().map(os.same).some(near)) return '이 앱이 쓰는 폴더';
-    if (NEVER.some(near)) return '시스템과 프로그램이 쓰는 폴더';
-    return KEEP.some(d => inside(d, at)) ? '기본 폴더' : '';
+    if (path.parse(at).root === at) return tr`드라이브 전체`;
+    if (this.mine().map(os.same).some(near)) return tr`이 앱이 쓰는 폴더`;
+    if (NEVER.some(near)) return tr`시스템과 프로그램이 쓰는 폴더`;
+    return KEEP.some(d => inside(d, at)) ? tr`기본 폴더` : '';
   }
 
   // ---- 드라이브
+  // 맥에서 전체 디스크 접근 권한이 없으면 폴더 검사는 사람이 누를 때만 한다. 스스로 하면 허용할지 묻는 창이 갑자기 뜬다.
+  free() { return os.full?.() ?? true; }
   async drives() { this.disk = await os.disks(); for (const d of this.disk) this.recall(d); return { t: 'drives', settings: Object.keys(os.settings), full: os.full?.() ?? true, list: this.disk.map(d => ({ ...d, scan: this.trees.get(d.id)?.at ?? 0, scanning: this.scans.get(d.id)?.say ?? null })) }; }
   saved(d) { return path.join(this.data, `disk-${d.id.replace(/\W+/g, '_') || 'root'}.txt`); }
   recall(d) { if (this.trees.has(d.id) || this.scans.has(d.id)) return; try { const [first, ...l] = fs.readFileSync(this.saved(d), 'utf8').split('\n'), t = this.tree(+first); for (const x of l) if (x) t.take(x.split('\t')); t.link(); this.trees.set(d.id, t); } catch {} }
@@ -136,7 +139,7 @@ export class Care {
       const deep = [...t.D.values()].filter(x => inside(x.p, up) && !inside(x.p, d.p) && x !== t.D.get(up) && !x.p.slice(up.length).split(sep).some(s => s in os.REMAKE)); for (const x of deep) last = Math.max(last, x.at); if (last > old) continue;
       rows.push({ p: d.p, name: `${path.basename(up)}${sep}${name}`, size: d.size, at: last });
     }
-    return rows.length ? [{ id: 'remake', name: '오래된 프로젝트의 패키지', note: '두 달 넘게 바뀌지 않은 프로젝트입니다. 설치 명령으로 다시 받습니다.', rows: rows.sort((a, b) => b.size - a.size), use: rows.map(r => r.p), pick: true, self: true, whole: true, size: rows.reduce((n, r) => n + r.size, 0), n: rows.length }] : [];
+    return rows.length ? [{ id: 'remake', name: tr`오래된 프로젝트의 패키지`, note: tr`두 달 넘게 바뀌지 않은 프로젝트입니다. 설치 명령으로 다시 받습니다.`, rows: rows.sort((a, b) => b.size - a.size), use: rows.map(r => r.p), pick: true, self: true, whole: true, size: rows.reduce((n, r) => n + r.size, 0), n: rows.length }] : [];
   }
   // only: 여러 개 가운데 고른 것만. { id: [경로] }
   async clean(ids, only, tell, auto) {
@@ -154,26 +157,26 @@ export class Care {
   async trash(list) {
     const ok = [], marks = [], no = []; let size = 0;
     for (const p of list) {
-      const why = this.held(p), t = [...this.trees.values()].find(x => x.D.has(p) || x.F.has(p)), x = t && (t.D.get(p) ?? t.F.get(p)); if (why || !x || x.gone) { no.push({ p, why: why || '목록에 없는 파일' }); continue; }
-      const d = this.disk?.find(d => inside(os.same(p), os.same(d.at))); if (os.windows && d && (d.room === 0 || (d.room > 0 && x.size > d.room - d.bin))) { no.push({ p, why: '휴지통보다 큼' }); continue; }
-      const [o] = await os.trash([p]); if (!o?.ok) { no.push({ p, why: o?.more || '사용 중이거나 권한 없음' }); continue; }
+      const why = this.held(p), t = [...this.trees.values()].find(x => x.D.has(p) || x.F.has(p)), x = t && (t.D.get(p) ?? t.F.get(p)); if (why || !x || x.gone) { no.push({ p, why: why || tr`목록에 없는 파일` }); continue; }
+      const d = this.disk?.find(d => inside(os.same(p), os.same(d.at))); if (os.windows && d && (d.room === 0 || (d.room > 0 && x.size > d.room - d.bin))) { no.push({ p, why: tr`휴지통보다 큼` }); continue; }
+      const [o] = await os.trash([p]); if (!o?.ok) { no.push({ p, why: o?.more || tr`사용 중이거나 권한 없음` }); continue; }
       ok.push({ at: p, size: x.size }); if (o.more) marks.push(o.more); size += x.size; this.shrink(p, x.size);
     }
-    const did = ok.length ? this.note({ what: 'trash', name: ok.length > 1 ? `${path.basename(ok[0].at)} 외 ${ok.length - 1}개` : path.basename(ok[0].at), size, marks, paths: ok }) : null;
+    const did = ok.length ? this.note({ what: 'trash', name: ok.length > 1 ? tr`${path.basename(ok[0].at)} 외 ${ok.length - 1}개` : path.basename(ok[0].at), size, marks, paths: ok }) : null;
     return { did, no };
   }
   async twin(list) { // 하나는 반드시 남기고, 지우기 직전에 끝까지 같은지 본다
     const out = []; for (const p of list) { const g = this.same?.find(s => s.list.some(f => f.p === p)), stay = g?.list.find(f => !list.includes(f.p) && has(f.p)); if (stay && (await whole(p).catch(() => 1)) === (await whole(stay.p).catch(() => 2))) out.push(p); }
-    const r = await this.trash(out); for (const p of list) if (!out.includes(p)) r.no.push({ p, why: '같은 파일인지 확인 실패' }); return r;
+    const r = await this.trash(out); for (const p of list) if (!out.includes(p)) r.no.push({ p, why: tr`같은 파일인지 확인 실패` }); return r;
   }
   async bin(key) { const d = this.disk?.find(x => x.id === key); return d ? { t: 'bin', drive: key, size: d.bin, list: (await os.inBin(d)).sort((a, b) => b.size - a.size).slice(0, 100).map(f => ({ ...f, name: path.basename(f.from), dir: path.dirname(f.from) })) } : null; }
   old(d) { return os.inBin(d); }
-  async empty(key) { const d = this.disk?.find(x => x.id === key); if (!d || !await os.empty(d)) return null; const gone = l => l.marks?.some(m => inside(os.same(m), os.same(d.at))); for (const l of this.log) if (gone(l)) delete l.marks; return this.note({ what: 'empty', name: `휴지통 ${d.id}`, size: d.bin }); }
+  async empty(key) { const d = this.disk?.find(x => x.id === key); if (!d || !await os.empty(d)) return null; const gone = l => l.marks?.some(m => inside(os.same(m), os.same(d.at))); for (const l of this.log) if (gone(l)) delete l.marks; return this.note({ what: 'empty', name: tr`휴지통 ${d.id}`, size: d.bin }); }
 
   // ---- 켜져 있는 프로그램
   group(k) { const a = this.watch.A?.get(k); return a && a.can ? a : null; }
   async quit(k, force) {
-    const a = this.group(k); if (!a) return { state: 'no', why: '끌 수 없는 프로그램입니다.' }; const mem = a.use[1], ps = a.ps;
+    const a = this.group(k); if (!a) return { state: 'no', why: tr`끌 수 없는 프로그램입니다.` }; const mem = a.use[1], ps = a.ps;
     if (force) { await os.kill(ps); return this.gone(k, ps, a, mem, 5000); }
     const n = await os.quit(ps); return n ? this.gone(k, ps, a, mem, 12_000) : { state: 'back' }; // 창이 없으면 그냥 끌지 묻는다
   }
@@ -203,12 +206,21 @@ export class Care {
   async starts(tell) {
     await this.installed(); const l = await os.starts(); this.boot = l; for (const s of l) { s.exe = s.exe?.replace(/%([^%]+)%/g, (m, n) => process.env[n] ?? m) ?? ''; s.dir = s.fam ? '' : s.exe && path.isAbsolute(s.exe) && own(path.dirname(s.exe)) ? path.dirname(s.exe) : ''; s.icon = s.fam ? (this.app?.find(a => a.store && a.id.includes(s.fam.split('_')[0]) && a.id.endsWith(s.fam.split('_')[1]))?.icon || this.app?.find(a => a.icon && a.name.includes(s.name))?.icon) ?? '' : s.exe; if (s.fam) s.dir = s.icon.match(/^.*[\\/]WindowsApps[\\/][^\\/]+/i)?.[0] ?? ''; }
     const L = this.live(), heavy = s => { const e = s.exe && os.same(s.exe), d = s.dir && os.same(s.dir); return L.reduce((n, [at, p]) => n + (at === e || (d && inside(at, d)) ? p.mem : 0), 0) * MB; };
-    const view = ok => ({ t: 'starts', list: l.map(s => { const b = this.book[s.exe]; return { id: s.id, name: this.called(s), maker: b?.maker || (s.fam && l.filter(x => x.fam === s.fam).length > 1 ? s.id.split('\\').pop().replace(/(Startup)?(Task)?$/i, '') : ''), lost: !!s.exe && path.isAbsolute(s.exe) && !has(s.exe), on: s.on, can: s.can, mem: heavy(s), pic: ok && !ok(s.icon) ? '' : s.pic }; }).sort((a, b) => b.on - a.on || b.can - a.can || a.name.localeCompare(b.name, 'ko')) });
+    const view = ok => ({ t: 'starts', list: l.map(s => { const b = this.book[s.exe]; return { id: s.id, name: this.called(s), maker: b?.maker || (s.fam && l.filter(x => x.fam === s.fam).length > 1 ? s.id.split('\\').pop().replace(/(Startup)?(Task)?$/i, '') : ''), lost: !!s.exe && path.isAbsolute(s.exe) && !has(s.exe), on: s.on, can: s.can, mem: heavy(s), pic: ok && !ok(s.icon) ? '' : s.pic }; }).sort((a, b) => b.on - a.on || b.can - a.can || a.name.localeCompare(b.name, place)) });
     await this.pictures(l, ok => tell?.(view(ok))); const names = l.filter(s => s.exe && !this.book[s.exe]).map(s => [s.exe, path.join(this.icons, `${id(s.exe)}.png`)]); if (names.length) { const m = await os.about(names).catch(() => new Map()); for (const [p, a] of m) this.book[p] = { what: a.what, product: a.product, maker: a.maker, pic: a.pic ? id(p) : '' }; }
     return view();
   }
   called(s) { const b = this.book[s.exe]; return s.fam || !b ? s.name : clear(b.what, b.product, s.name); }
-  async start(key, on) { const s = this.boot?.find(x => x.id === key); if (!s?.can) return { ok: false, why: '관리자 권한이 필요합니다.' }; const r = await os.start(key, on); if (r.ok) this.note({ what: on ? 'on' : 'off', name: this.called(s), was: { start: key, on: !on } }); return r; }
+  async start(key, on) { const s = this.boot?.find(x => x.id === key); if (!s?.can) return { ok: false, why: tr`관리자 권한이 필요합니다.` }; const r = await os.start(key, on); if (r.ok) this.note({ what: on ? 'on' : 'off', name: this.called(s), was: { start: key, on: !on } }); return r; }
+
+  // ---- 서비스와 예약 작업. 윈도우나 맥에 들어 있는 것은 목록에 넣지 않는다.
+  async services(soon) { const l = await os.services(); this.serve = l; return this.listed('services', l, soon); }
+  // 그림을 처음 읽을 때는 목록부터 보내고 그림은 뒤에 붙인다.
+  async listed(t, l, soon) { const pics = l.map(s => ({ s, icon: s.exe })), out = ok => ({ t, list: pics.map(({ s: { exe, ...s }, pic }) => ({ ...s, pic: pic && ok(exe) ? pic : '' })).sort((a, b) => b.on - a.on || a.name.localeCompare(b.name)) }); await this.pictures(pics.filter(p => /\.exe$/i.test(p.icon) && has(p.icon)), ok => soon?.(out(ok))); return out(() => true); }
+  async service(key, how) { const s = this.serve?.find(x => x.id === key); if (!s || !['auto', 'hand', 'off', 'run', 'stop'].includes(how)) return { ok: false }; const r = await os.service(key, how); if (r.ok && ['auto', 'hand', 'off'].includes(how) && how !== s.how) this.note({ what: how === 'off' ? 'off' : 'on', name: s.name, service: true }); return r; }
+  async tasks(soon) { if (!os.tasks) return { t: 'tasks', list: null }; const l = await os.tasks(); this.plan = l; return this.listed('tasks', l, soon); }
+  async task(key, on) { const s = this.plan?.find(x => x.id === key); if (!s) return { ok: false }; const r = await os.task(key, on); if (r.ok) this.note({ what: on ? 'on' : 'off', name: s.name, service: true }); return r; }
+  async health() { const [drives, cards, stops] = await Promise.all([os.vitals().catch(() => []), os.card().catch(() => []), os.stops().catch(() => [])]); return { t: 'health', drives, cards, stops: stops.slice(0, 30) }; }
 
   // ---- 사양. 켜 둔 동안 바뀌지 않으므로 한 번만 읽는다.
   spec() { return this.specs ??= os.spec().then(r => ({ t: 'spec', ...speak(r) })).catch(e => { this.specs = null; throw e; }); }
@@ -236,7 +248,7 @@ export class Care {
     if (!a || ['wait', 'on', 'done'].includes(a.state)) return { ok: false }; set('wait');
     return this.inLine(async () => {
       if (find()?.state !== 'wait') return { ok: false, off: true }; set('on'); const r = await os.renew(key).catch(e => ({ ok: false, why: String(e?.message ?? e).slice(0, 160) }));
-      set(r.ok ? 'done' : 'no', r.ok ? '' : r.why || '설치하지 못했습니다.'); if (r.ok) { this.note({ what: 'renew', name: a.name, more: `${a.from} → ${a.to}` }); this.renewed?.(); } return r;
+      set(r.ok ? 'done' : 'no', r.ok ? '' : r.why || tr`설치하지 못했습니다.`); if (r.ok) { this.note({ what: 'renew', name: a.name, more: `${a.from} → ${a.to}` }); this.renewed?.(); } return r;
     });
   }
   unrenew(key) { const a = this.fresh?.list.find(x => x.id === key); if (a?.state === 'wait') { a.state = ''; this.send(this.newer()); } }
@@ -255,4 +267,4 @@ export function clear(what, product, name) { const ok = s => s && s.length > 1 &
 async function taste(p) { const f = await fs.promises.open(p, 'r'); try { const { size } = await f.stat(), n = 256 * 1024, b = Buffer.alloc(n), h = createHash('sha1').update(String(size)); for (const at of [0, Math.floor(size / 2), Math.max(0, size - n)]) { const { bytesRead } = await f.read(b, 0, n, at); h.update(b.subarray(0, bytesRead)); } return h.digest('hex'); } finally { await f.close(); } }
 function whole(p) { return new Promise((r, x) => { const h = createHash('sha256'); fs.createReadStream(p, { highWaterMark: 1 << 20 }).on('data', d => h.update(d)).on('error', x).on('end', () => r(h.digest('hex'))); }); }
 
-export const { reveal, open, settings, tray, window, boot } = os;
+export const { reveal, open, settings, boot, pick, exe, launch } = os;

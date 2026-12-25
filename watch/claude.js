@@ -1,4 +1,5 @@
 // Claude 세션의 기록에서 시각, 토큰 수, 조작 도구의 이름과 대상만 읽는다. 대화 글은 읽어 두거나 내보내지 않는다.
+import { tr } from '../public/lang.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -30,11 +31,11 @@ export function files(from) {
 }
 
 const LOOK = /screenshot|zoom|capture|list_|get_|state|read_|find|wait|cursor|search|tabs_context|page_text|console|network/;
-const WHAT = [[/request_full_control|request_access/, '화면 제어 시작'], [/app_release|release_full_control/, '화면 제어 끝'], [/execute_luau|javascript/, '코드 실행'], [/start_stop_play/, '플레이'], [/open_|navigate|preview_start/, '열기'], [/close_/, '닫기'], [/save/, '저장'], [/click|menu/, '클릭'], [/type|key|form_input/, '입력'], [/scroll|drag|mouse|hover/, '이동'], [/batch/, '여러 동작'], [LOOK, '보기']];
+const WHAT = [[/request_full_control|request_access/, tr`화면 제어 시작`], [/app_release|release_full_control/, tr`화면 제어 끝`], [/execute_luau|javascript/, tr`코드 실행`], [/start_stop_play/, tr`플레이`], [/open_|navigate|preview_start/, tr`열기`], [/close_/, tr`닫기`], [/save/, tr`저장`], [/click|menu/, tr`클릭`], [/type|key|form_input/, tr`입력`], [/scroll|drag|mouse|hover/, tr`이동`], [/batch/, tr`여러 동작`], [LOOK, tr`보기`]];
 // 도구 이름을 조작하는 대상과 하는 일로 바꾼다. 조작 도구가 아니면 null.
 export function aim(name, i = {}) {
   if (!name?.startsWith('mcp__')) return null;
-  const [, server, ...rest] = name.split('__'), tool = rest.join('__'), what = WHAT.find(([r]) => r.test(tool))?.[1] ?? '조작', act = !['보기'].includes(what);
+  const [, server, ...rest] = name.split('__'), tool = rest.join('__'), what = WHAT.find(([r]) => r.test(tool))?.[1] ?? tr`조작`, act = ![tr`보기`].includes(what);
   if (server === 'computer-use') return { cu: 1, wins: /list_windows/.test(tool) ? 1 : 0, k: i.app ? `exe:${base(i.app)}` : 'screen', win: i.window_id, what, act, hold: /request_full_control/.test(tool) ? 1 : /release_full_control/.test(tool) ? -1 : 0 };
   if (/roblox/i.test(server)) return i.studio_id ? { k: `studio:${i.studio_id}`, what, act } : null;
   if (server === 'claude-in-chrome') return { k: 'exe:chrome.exe', what, act };

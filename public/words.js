@@ -1,17 +1,23 @@
 // 글자 다루기: 조사, 시각, 직원이 쓴 글을 화면에 옮기기.
+import { place, lang } from './lang.js';
+
 export function josa(word, pair) {
+  if (lang !== 'ko') return word;
   const [has, none] = pair.split('/'), c = word.at(-1) ?? '', n = c.charCodeAt(0);
   const batchim = n >= 0xac00 && n <= 0xd7a3 ? (n - 0xac00) % 28 > 0 : /[lmnr013678]/i.test(c);
   return word + (batchim ? has : none);
 }
 
 export const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
-export const clock = at => new Date(at).toLocaleString('ko-KR', { ...(new Date(at).toDateString() !== new Date().toDateString() && { month: 'long', day: 'numeric' }), hour: 'numeric', minute: '2-digit' });
+export const clock = at => new Date(at).toLocaleString(place, { ...(new Date(at).toDateString() !== new Date().toDateString() && { month: 'long', day: 'numeric' }), hour: 'numeric', minute: '2-digit' });
 
 // 직원이 쓴 글(마크다운)을 화면의 글로 옮긴다. 태그는 여기서 만든 것만 들어간다.
-const inline = s => s.split(/(`[^`]+`)/).map((x, i) => (i % 2 ? `<code>${esc(x.slice(1, -1))}</code>` : esc(x)
-  .replace(/\*\*(\S(?:[^*]*\S)?)\*\*/g, '<strong>$1</strong>')
-  .replace(/\[([^\]]+)\]\(([^)\s]+)\)|(https?:\/\/[^\s<>)\]]+)/g, (_, name, to, bare) => { const at = to ?? bare; return /^https?:/.test(at) ? `<a href="${at}" target="_blank" rel="noopener noreferrer">${name ?? bare}</a>` : name; }))).join('');
+// 주소는 <주소>, [이름](주소), 주소만 적은 것을 모두 읽는다. 주소 뒤에 붙은 한글과 문장 부호는 주소가 아니다.
+const link = (at, name) => (/^https?:/.test(at) ? `<a href="${esc(at)}" target="_blank" rel="noopener noreferrer">${name}</a>` : name);
+const bold = s => esc(s).replace(/\*\*(\S(?:[^*]*\S)?)\*\*/g, '<strong>$1</strong>');
+const LINK = /<(https?:\/\/[^\s<>]+)>|\[([^\]]+)\]\(([^)\s]+)\)|(https?:\/\/[^\s<>)\]"'`가-힣ぁ-ヿ一-鿿]*[^\s<>)\]"'`가-힣ぁ-ヿ一-鿿.,;:!?])/g;
+const linked = s => { const kept = []; const t = s.replace(/[\uE000\uE001]/g, '').replace(LINK, (_, a, name, to, bare) => `\uE000${kept.push(link(a ?? to ?? bare, name ? bold(name) : esc(a ?? bare))) - 1}\uE001`); return bold(t).replace(/\uE000(\d+)\uE001/g, (_, n) => kept[n]); };
+export const inline = s => s.split(/(`[^`]+`)/).map((x, i) => (i % 2 ? `<code>${esc(x.slice(1, -1))}</code>` : linked(x))).join('');
 
 const ITEM = /^(\s*)(?:([-*•])|\d+[.)])\s+(.*)/, cells = l => l.trim().replace(/^\||\|$/g, '').split('|').map(c => inline(c.trim()));
 export function words(text) {
