@@ -86,22 +86,28 @@ static class Care
     // dry이면 지우지 않고 세기만 한다. 화면에 보이는 크기와 실제로 지우는 것이 같은 규칙을 쓴다.
     class Sweep
     {
-        public bool dry; public long before, freed, gone, kept;
-        public bool One(string p, long size, long newest, uint attr) { if (before > 0 && newest > before) { kept++; return false; } if (!dry) { if ((attr & 1) != 0) SetFileAttributesW(p, 0x80); if (!DeleteFileW(p)) { kept++; return false; } } freed += size; gone++; if (!dry && gone % 200 == 0) Say("P", gone, freed); return true; }
+        public bool dry, part; public long before, freed, gone, kept, last; public List<Use.Seen> seen = new List<Use.Seen>();
+        static readonly long soon = DateTime.UtcNow.AddMinutes(-30).ToFileTimeUtc();
+        // 여는 순간 다른 프로그램이 쓰고 있으면 윈도우가 거절한다. 그래서 쓰는 중인 파일은 지워지지 않는다.
+        static bool Drop(string p) { IntPtr h = CreateFileW(p, 0x10000, 0, IntPtr.Zero, 3, 0x06200000, IntPtr.Zero); if (h == new IntPtr(-1)) return false; CloseHandle(h); return true; }
+        // 다른 프로그램이 열고 있거나 불러 쓰고 있는 파일인지. 부품 파일은 쓰기로 물어야 윈도우가 알려 준다.
+        static bool Held(string p) { string x = Path.GetExtension(p).ToLowerInvariant(); bool code = x == ".dll" || x == ".exe" || x == ".pyd" || x == ".node"; IntPtr h = CreateFileW(p, code ? 0x10002u : 0x10000u, 0, IntPtr.Zero, 3, 0x00200000, IntPtr.Zero); if (h != new IntPtr(-1)) { CloseHandle(h); return false; } return Marshal.GetLastWin32Error() == 32; }
+        // 안에 before보다 나중에 바뀐 것이 하나라도 있는지
+        bool Fresh(string at) { Entry e; IntPtr h = FindFirstFileExW(@"\\?\" + at + "\\*", 1, out e, 0, IntPtr.Zero, 2); if (h == new IntPtr(-1)) return false; bool yes = false; do { if (e.name == "." || e.name == "..") continue; if (Math.Max(e.wrote, e.made) > before) yes = true; else if ((e.attr & 0x410) == 0x10) yes = Fresh(at + "\\" + e.name); else if ((e.attr & 0x10) == 0 && !dry) yes = Held(@"\\?\" + at + "\\" + e.name); } while (!yes && FindNextFileW(h, out e)); FindClose(h); return yes; }
+        public bool One(string p, long size, long newest, uint attr, long read = 0) { if (newest > last) last = newest; if (before > 0 && newest > before || part && newest > soon) { kept++; return false; } if (dry) { if (before == 0 && !part) seen.Add(new Use.Seen { p = p, size = size, wrote = newest, read = read }); } else { if ((attr & 1) != 0) SetFileAttributesW(p, 0x80); if (!Drop(p)) { kept++; return false; } } freed += size; gone++; if (!dry && gone % 200 == 0) Say("P", gone, freed); return true; }
         public bool All(string at, bool self)
         {
             Entry e; IntPtr h = FindFirstFileExW(@"\\?\" + at + "\\*", 1, out e, 0, IntPtr.Zero, 2); if (h == new IntPtr(-1)) return false; bool empty = true;
             do
             {
                 if (e.name == "." || e.name == "..") continue; string p = at + "\\" + e.name; if ((e.attr & 0x400) != 0) { empty = false; continue; }
-                if ((e.attr & 0x10) != 0) empty &= All(p, true); else empty &= One(@"\\?\" + p, ((long)e.high << 32) | e.low, Math.Max(e.wrote, e.made), e.attr);
+                if ((e.attr & 0x10) != 0) empty &= All(p, true); else empty &= One(@"\\?\" + p, ((long)e.high << 32) | e.low, Math.Max(e.wrote, e.made), e.attr, e.read);
             } while (FindNextFileW(h, out e)); FindClose(h);
             return self && empty && (dry || RemoveDirectoryW(@"\\?\" + at));
         }
-        // 폴더를 받으면 속을 비운다. self이면 그 폴더까지 지운다.
-        public void Go(string p, bool self) { p = p.TrimEnd('\\'); var f = new FileInfo(p); if (f.Exists) One(@"\\?\" + p, f.Length, Math.Max(f.LastWriteTimeUtc.ToFileTimeUtc(), f.CreationTimeUtc.ToFileTimeUtc()), (uint)f.Attributes); else if (Directory.Exists(p) && (new DirectoryInfo(p).Attributes & FileAttributes.ReparsePoint) == 0) All(p, self); }
+        // 폴더를 받으면 속을 비운다. self이면 그 폴더까지 지운다. 오래된 것만 지울 때, 안에 최근 것이나 쓰는 중인 것이 하나라도 있으면 폴더째 남긴다.
+        public void Go(string p, bool self) { p = p.TrimEnd('\\'); var f = new FileInfo(p); if (before > 0 && Directory.Exists(p) && (Use.Inside(p).Count > 0 || Fresh(p))) { kept++; return; } if (f.Exists) One(@"\\?\" + p, f.Length, Math.Max(f.LastWriteTimeUtc.ToFileTimeUtc(), f.CreationTimeUtc.ToFileTimeUtc()), (uint)f.Attributes); else if (Directory.Exists(p) && (new DirectoryInfo(p).Attributes & FileAttributes.ReparsePoint) == 0) All(p, self); }
     }
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool DeleteFileW(string p);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool RemoveDirectoryW(string p);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool SetFileAttributesW(string p, uint a);
 
@@ -299,14 +305,15 @@ static class Care
                 case "scan": var beat = new Timer(delegate { lock (gate) o.Flush(); }, null, 200, 200); Scan(a[1], long.Parse(a[2])); GC.KeepAlive(beat); break;
                 case "wipe": case "sum":
                     {
-                        long days = long.Parse(a[1]), before = days == 0 ? 0 : DateTime.UtcNow.AddDays(-days).ToFileTimeUtc(); bool dry = a[0] == "sum", self = a[2] == "1"; var all = Lines().ToList();
-                        if (dry) System.Threading.Tasks.Parallel.ForEach(all, new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = 6 }, p => { var w = new Sweep { dry = true, before = before }; w.Go(p, self); Say("Z", p, w.freed, w.gone); });
-                        else foreach (string p in all) { var w = new Sweep { before = before }; w.Go(p, self); Say("Z", p, w.freed, w.gone, w.kept); }
+                        long days = long.Parse(a[1]), before = days == 0 ? 0 : DateTime.UtcNow.AddDays(-days).ToFileTimeUtc(); bool dry = a[0] == "sum", self = a[2] == "1", part = a.Length > 3 && a[3] == "1"; var all = Lines().ToList();
+                        if (dry) System.Threading.Tasks.Parallel.ForEach(all, new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = 6 }, p => { var w = new Sweep { dry = true, before = before, part = part }; w.Go(p, self); Say("Z", p, w.freed, w.gone, w.last > 0 ? Ms(w.last) : 0, before > 0 || part ? "" : string.Join("|", Use.Open(w.seen).Union(Use.Inside(p)))); });
+                        else foreach (string p in all) { var w = new Sweep { before = before, part = part }; w.Go(p, self); Say("Z", p, w.freed, w.gone, w.kept); }
                         break;
                     }
+                case "using": foreach (string p in Lines()) Say("U", p, string.Join("|", Use.Inside(p))); break;
                 case "trash": foreach (string p in Lines()) Trash(p.TrimEnd('\\')); break;
                 case "restore": foreach (string p in Lines()) Restore(p); break;
-                case "bin": foreach (string p in Lines()) foreach (var t in InBin(p)) Say("B", t.Item2, t.Item3, Ms(t.Item4)); break;
+                case "bin": foreach (string p in Lines()) foreach (var t in InBin(p)) Say("B", t.Item2, t.Item3, Ms(t.Item4), t.Item1); break;
                 case "empty": foreach (string p in Lines()) { int r = SHEmptyRecycleBinW(IntPtr.Zero, p, 7); Say(r == 0 ? "ok" : "no", p); } break;
                 case "quit": { var w = Windows(Real(Lines())); foreach (var h in w) PostMessageW(h, 0x10, IntPtr.Zero, IntPtr.Zero); Say("ok", w.Count); break; }
                 case "show": { var w = Windows(Real(Lines())); foreach (var h in w) { if (IsIconic(h)) ShowWindow(h, 9); SetForegroundWindow(h); } Say("ok", w.Count); break; }

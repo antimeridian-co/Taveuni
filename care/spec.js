@@ -1,8 +1,8 @@
 // 이 컴퓨터의 사양을 화면에 보일 말로 바꾼다. 읽는 일은 win.js와 mac.js가 한다.
-import { tr, place } from '../public/lang.js';
+import { tr, place, GAP } from '../public/lang.js';
 const round = n => `${+n.toFixed(n < 10 && n % 1 ? 1 : 0)}`, disk = n => (n >= 1e12 ? `${round(n / 1e12)}TB` : `${round(n / 1e9)}GB`), ram = n => `${Math.round(n / 1024 ** 3)}GB`;
 const clean = s => String(s ?? '').replace(/\((r|tm|c)\)/gi, ' ').replace(/[®™]/g, ' ').replace(/\s+/g, ' ').trim();
-const maker = s => clean(s).replace(/,? ?(co\.,? ?ltd\.?|inc\.?|corporation|corp\.?|computer|technology|llc|gmbh)(?=[\s,.]|$)/gi, '').replace(/[\s,.]+$/, '').trim(), list = l => l.filter(Boolean).join(', ');
+const maker = s => clean(s).replace(/,? ?(co\.,? ?ltd\.?|inc\.?|corporation|corp\.?|computer|technology|llc|gmbh)(?=[\s,.]|$)/gi, '').replace(/[\s,.]+$/, '').trim(), list = l => l.filter(Boolean).join(GAP);
 
 export function speak(r) {
   const cpu = clean(r.cpu?.name).replace(/\s*(\d+-core processor|cpu)?(\s*@.*)?$/i, '').trim(), G = (r.gpu ?? []).filter(g => g.size > 0 || !/virtual|basic|remote|mirror|indirect/i.test(g.name)).map(g => ({ ...g, name: clean(g.name) })).sort((a, b) => b.size - a.size);

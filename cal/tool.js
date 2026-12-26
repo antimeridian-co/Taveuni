@@ -1,7 +1,7 @@
 // 비서가 캘린더를 볼 때 쓰는 도구. 사용자가 설정에서 켠 동안만 답한다.
 import { tr, place } from '../public/lang.js';
 import { z } from 'zod';
-const OFF = { text: tr`사용자가 비서의 캘린더 보기를 꺼 두었다. 설정의 캘린더에서 켤 수 있다.` }, DAY = 864e5;
+const OFF = { text: tr`사용자가 비서의 캘린더 보기를 꺼 두었다. 설정의 내 비서에서 켤 수 있다.` }, DAY = 864e5;
 const day = t => new Date(t).toLocaleDateString('sv'), time = t => new Date(t).toLocaleTimeString('sv').slice(0, 5), W = t => new Date(t).toLocaleDateString(place, { weekday: 'short' }), from = s => (/^\d{4}-\d\d-\d\d$/.test(s ?? '') ? new Date(`${s}T00:00`).getTime() : null);
 const line = e => `${e.day} (${W(e.at)}) ${e.all ? tr`종일` : `${time(e.at)}–${time(e.end)}`} ${e.kind === 'todo' ? tr`할 일: ` : e.kind === 'memo' ? tr`메모: ` : ''}${e.title}${e.place ? `, ${e.place}` : ''}${e.done ? tr` (끝냄)` : ''}`;
 export const calTools = (cal, ok) => [

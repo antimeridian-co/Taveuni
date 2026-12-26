@@ -40,14 +40,28 @@ export function programs(home = homedir()) {
 }
 
 // 프로그램을 띄워 쓸 수 있는 모델을 묻는다. 말을 걸지 않으므로 사용량이 들지 않는다.
-async function probe(exe) {
+async function probe(exe, what = async q => {
+  const l = await q.supportedModels();
+  if (!Array.isArray(l) || !l.length) throw new Error(tr`모델이 없다`);
+  return names(l);
+}) {
   let end;
   const q = query({ prompt: (async function* () { await new Promise(r => (end = r)); })(), options: { ...plain(exe), cwd: homedir(), persistSession: false } });
-  try {
-    const l = await Promise.race([q.supportedModels(), new Promise((_, no) => setTimeout(no, 20_000, new Error(tr`대답이 없다`)).unref())]);
-    if (!Array.isArray(l) || !l.length) throw new Error(tr`모델이 없다`);
-    return names(l);
-  } finally { end?.(); try { q.close?.(); } catch {} }
+  try { return await Promise.race([what(q), new Promise((_, no) => setTimeout(no, 20_000, new Error(tr`대답이 없다`)).unref())]); } finally { end?.(); try { q.close?.(); } catch {} }
+}
+
+// 요금제에서 쓴 만큼. Claude가 알려 줄 때만 보인다. 이 기능이 없어지거나 모양이 바뀌어도 대화에는 영향이 없다.
+let seen = null;
+async function limits(q) {
+  const l = (await q.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({ skipBehaviors: true }))?.rate_limits, one = r => (Number.isFinite(r?.utilization) ? { used: Math.round(r.utilization), resets: r.resets_at } : null);
+  const five = one(l?.five_hour), week = one(l?.seven_day); if (!five && !week) throw new Error('no limits');
+  return (seen = { at: Date.now(), five, week });
+}
+export async function left() {
+  if (gate() !== 'own') return null;
+  await looking; if (!now.exe || !query) throw new Error(OFF);
+  const { five, week } = seen && Date.now() - seen.at < 60_000 ? seen : await probe(now.exe, limits);
+  return { five, week };
 }
 
 // 모델 이름은 프로그램이 알려 준 것만 쓴다. 같은 모델의 다른 이름은 빼고, 계열마다 처음 나온 것 말고는 이전 모델로 표시한다.
@@ -91,7 +105,7 @@ export async function connect({ key }, tell) {
   let r;
   try { r = await fetch('https://api.anthropic.com/v1/models?limit=1', { headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01' }, signal: AbortSignal.timeout(15_000) }); } catch { return tr`인터넷 연결을 확인하세요.`; }
   if (r.status === 401 || r.status === 403) return tr`키가 맞지 않습니다.`;
-  if (!r.ok) return tr`Anthropic에서 오류를 보냈습니다. (${r.status})`;
+  if (!r.ok) return tr`Anthropic 서버에서 오류가 발생했습니다. (${r.status})`;
   try { await install(tell, !programs().length); } catch (e) { return /[가-힣]/.test(e.message) ? e.message : tr`내려받지 못했습니다. 잠시 뒤 다시 시도하세요.`; }
   save({ key });
   failed.clear();
@@ -150,7 +164,7 @@ export function open({ prompt, tools, cwd, session, model, effort, guard, ask, o
       mcpServers: { room: createSdkMcpServer({ name: 'room', alwaysLoad: true, tools: tools.filter(t => !t.web).map(t => tool(t.name, t.about, t.input, async i => give(await t.run(i)), t.reads && { annotations: { readOnlyHint: true } })) }) },
       hooks: { PreToolUse: [{ hooks: [async i => { const { act, why } = guard(bare(i.tool_name), i.tool_input ?? {}); return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: act, ...(why && { permissionDecisionReason: why }) } }; }] }] },
       canUseTool: async (name, input, o) => {
-        const a = bare(name) ? await ask(bare(name), input, o.signal) : { ok: false, why: tr`이 방에서는 쓰지 않는 도구다.` };
+        const a = bare(name) ? await ask(bare(name), input, o.signal) : { ok: false, why: tr`여기서는 쓰지 않는 도구다.` };
         return a.ok ? { behavior: 'allow', updatedInput: input } : { behavior: 'deny', message: a.why, ...(a.halt && { interrupt: true }) };
       },
     },
@@ -181,7 +195,7 @@ export function open({ prompt, tools, cwd, session, model, effort, guard, ask, o
           if (i.isUsingOverage) { stop(); on({ t: 'overage' }); }
           else if (i.status === 'rejected') { failure = 'rate_limit'; on({ t: 'limit', resetsAt: i.resetsAt }); }
         } else if (m.type === 'result') {
-          talking = false;
+          talking = false; const u = m.usage; if (u) on({ t: 'used', tokens: (u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.output_tokens ?? 0) });
           const done = m.user_message_uuids ?? [...waiting].slice(0, 1);
           done.forEach(u => waiting.delete(u));
           if (stopping && waiting.size) { q.interrupt().catch(() => {}); continue; }
@@ -225,14 +239,9 @@ export function open({ prompt, tools, cwd, session, model, effort, guard, ask, o
       if (effort) await q.applyFlagSettings({ effortLevel: effort });
     },
     compact: () => push('/compact'),
-    // 사용량은 Claude가 알려 줄 때만 보인다. 이 기능이 없어지거나 모양이 바뀌어도 대화에는 영향이 없다.
     async info() {
-      const [use, room] = await Promise.all([
-        quiet(() => q.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({ skipBehaviors: true })),
-        quiet(() => q.getContextUsage({ detail: 'summary' })),
-      ]);
-      const limit = use?.rate_limits, row = r => (Number.isFinite(r?.utilization) ? { used: Math.round(r.utilization), resets: r.resets_at } : null);
-      return { five: row(limit?.five_hour), week: row(limit?.seven_day), memory: Number.isFinite(room?.percentage) ? Math.round(room.percentage) : null };
+      const [, room] = await Promise.all([gate() === 'own' && quiet(() => limits(q)), quiet(() => q.getContextUsage({ detail: 'summary' }))]);
+      return { memory: Number.isFinite(room?.percentage) ? Math.round(room.percentage) : null };
     },
     close() { ended = true; wake?.(); setTimeout(() => { try { q.close?.(); } catch {} }, 1500).unref(); },
   };

@@ -37,6 +37,7 @@ else {
   const ai = JSON.parse(read('public/lang/ai.json')), holes = s => [...new Set([...s.matchAll(/\{(\d+)/g)].map(m => m[1]))].sort().join(), book = l => JSON.parse(read(`public/lang/${l}.json`)); let bad = 0; const say = (...a) => { bad++; console.log(...a); };
   for (const f of ['en.json', ...fs.readdirSync(path.join(root, 'public/lang')).filter(f => f !== 'en.json')]) {
     const l = f.slice(0, -5), b = book(l);
+    if (l !== 'ai' && !b['@bin']) say(l, '휴지통 이름(@bin)이 없음');
     for (const [k, v] of Object.entries(b)) { if (k === '@bin') continue; if (!keys.has(k)) say(l, '쓰지 않는 글:', k.slice(0, 80)); if (holes(k) !== holes(v)) say(l, '자리표가 다름:', k.slice(0, 80), '→', v.slice(0, 80)); if (l !== 'ko' && KO.test(v)) say(l, '한국어가 남음:', v.slice(0, 80)); if (/[<>"]/.test(v) && !/[<>"]/.test(k) && [...keys.get(k) ?? []].some(f => f.startsWith('public/'))) say(l, '화면에 쓸 수 없는 글자:', v.slice(0, 80)); }
     if (l !== 'ai') for (const [k, w] of keys) if (!(k in b) && !(k in ai)) say(l, '빠진 글:', [...w][0], k.slice(0, 80));
   }

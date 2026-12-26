@@ -1,20 +1,29 @@
 // 캐릭터. 몸은 미리 그려 둔 그림이고, 눈과 움직임은 화면에서 만든다.
 // <ai-figure class="face busy" who="dev">: busy는 일하는 중, need는 사용자를 기다리는 중, big은 그림자까지 있는 큰 모습, play는 손으로 만질 수 있는 것.
 // 유리구슬은 구르고 튀고, 떡은 늘어나고 출렁인다. 어느 쪽으로 보일지는 dress로 정한다.
-import { cast, version } from './cast.js';
+import { cast, stock, version } from './cast.js';
+import { SEED, read } from './roll.js';
 
 const { sin, cos, abs, min, max, hypot, PI, random } = Math, mix = (a, b, k) => a + (b - a) * k, ease = x => { x = max(0, min(1, x)); return x * x * (3 - 2 * x); }, clamp = (v, m) => max(-m, min(m, v));
 const calm = matchMedia('(prefers-reduced-motion: reduce)'), DOZE = 120e3;
 const all = new Set(), art = {}, acts = {}, hand = { x: -1e4, y: -1e4, at: -1e4 };
 let look = { all: 'g', who: {} }, used = performance.now(), clock = 0, woke = 0;
-const wake = () => { const t = performance.now(); if (t - used > DOZE) { woke = t; } used = t; };
+const wake = () => { const t = performance.now(); if (t - used > DOZE) { woke = t; } used = t; if (away) soon(); };
 for (const t of ['pointermove', 'pointerdown', 'keydown', 'wheel']) addEventListener(t, wake, { passive: true, capture: true });
-addEventListener('pointermove', e => { hand.x = e.clientX; hand.y = e.clientY; hand.at = performance.now(); }, { passive: true, capture: true });
+addEventListener('pointermove', e => { hand.x = e.clientX; hand.y = e.clientY; hand.at = performance.now(); soon(); }, { passive: true, capture: true });
 document.documentElement.addEventListener('pointerleave', () => { hand.at = -1e4; });
+for (const t of ['focus', 'blur', 'resize']) addEventListener(t, () => soon());
+
+// 움직이는 것이 있을 때만 화면 속도대로 그린다. 일하는 얼굴은 1초에 30번, 쉬는 얼굴은 12번에서 20번까지 살핀다.
+// 다른 창을 보고 있거나 5분 동안 쓰지 않으면 일하는 얼굴만 움직인다.
+let slow = 0, turning = 0, nap = 0, away = false, lone = 0; // lone: 쉬는 얼굴이 혼자 움직인 때. 한 번에 하나만 움직인다
+const soon = () => { if (!turning) { clearTimeout(nap); turning = requestAnimationFrame(frame); } };
 
 // 유리구슬(g)과 떡(t). 사람마다 두 모습이 모두 있다.
 export const kindOf = who => look.who[who] ?? look.all;
-const skin = (who, kind) => { const own = /^(me|mirror)/.test(who) ? 't' : 'g'; return kind === own ? who : `${who}_${kind}`; };
+const skin = (who, kind) => { if (SEED.test(who)) return `${who}_${kind}`; const own = /^(me|mirror)/.test(who) ? 't' : 'g'; return kind === own ? who : `${who}_${kind}`; };
+// 무작위 모습은 재료 그림의 크기와 눈 자리를 따른다
+const bodyOf = (who, kind, name) => cast[name] ?? stock[read(who, kind)?.name];
 export function dress(next) {
   const was = new Map([...all].map(f => [f, f.kind])); look = { all: next?.all === 't' ? 't' : 'g', who: next?.who ?? {} };
   for (const f of all) if (f.kind !== was.get(f)) f.change();
@@ -25,7 +34,8 @@ export const cheer = who => tell(who, 'joy');
 
 // 그림은 처음 쓰일 때 한 번 읽는다. 도는 그림은 몸이 돌기 시작할 때 읽는다.
 function picture(name) {
-  if (!art[name]) { const i = art[name] = new Image(); i.src = `/cast/${name}.webp?${version}`; i.decode().then(() => { i.ready = true; for (const f of all) f.drawn = ''; }, () => setTimeout(() => delete art[name], 4000)); }
+  if (!art[name] && name[0] === 'r' && !cast[name.replace('-turn', '')]) { art[name] = {}; import('./look.js').then(l => l.draw(name)).then(c => { art[name] = c; c.ready = true; for (const f of all) f.drawn = ''; soon(); }, () => setTimeout(() => delete art[name], 4000)); }
+  if (!art[name]) { const i = art[name] = new Image(); i.src = `/cast/${name}.webp?${version}`; i.decode().then(() => { i.ready = true; for (const f of all) f.drawn = ''; soon(); }, () => setTimeout(() => delete art[name], 4000)); }
   return art[name].ready ? art[name] : null;
 }
 
@@ -40,22 +50,22 @@ customElements.define('ai-figure', class extends HTMLElement {
     // x, y는 제자리에서 벗어난 만큼(몸 너비가 1), s는 키의 늘어남, a는 속 무늬가 돈 만큼
     this.b ??= { x: 0, y: 0, vx: 0, vy: 0, s: 1, vs: 0, a: 0, va: 0, k: 0, vk: 0, gx: 0, gy: 0 };
     this.next ??= performance.now() + 3000 + random() * 9000;
-    if (!this.cv) { this.append(this.cv = document.createElement('canvas')); this.addEventListener('pointerdown', this.grab); }
+    if (!this.cv) { this.append(this.cv = document.createElement('canvas')); this.addEventListener('pointerdown', this.grab); this.addEventListener('mousedown', e => { if (this.held) e.preventDefault(); }); }
     if (!all.has(this)) { all.add(this); if (this.big && !calm.matches) this.start('drop'); }
     this.paint(performance.now());
   }
   disconnectedCallback() { all.delete(this); }
-  attributeChangedCallback() { this.who = this.getAttribute('who'); this.big = this.classList.contains('big'); this.play = this.big || this.classList.contains('play'); this.drawn = ''; }
+  attributeChangedCallback() { this.who = this.getAttribute('who'); this.big = this.classList.contains('big'); this.play = this.big || this.classList.contains('play'); this.drawn = ''; soon(); }
   get kind() { return this.getAttribute('kind') ?? kindOf(this.who); }
   is() { return this.classList.contains('need') ? 'need' : this.classList.contains('busy') ? 'busy' : ''; }
   start(name) {
-    const t = performance.now(), b = this.b, g = this.kind === 'g'; this.act = { name, t }; if (calm.matches) return;
+    const t = performance.now(), b = this.b, g = this.kind === 'g'; this.act = { name, t }; soon(); if (calm.matches) return;
     if (name === 'hop' || name === 'send') b.vy = -2.1; else if (name === 'joy') b.vy = -2.6; else if (name === 'spin') b.va = 1.1; else if (name === 'wobble') b.vk = 2.4;
     else if (name === 'poke') { if (g) { b.vy = -1.7; b.va = (random() < .5 ? -1 : 1) * .9; } else b.vs = -5.2; } else if (name === 'dizzy') { b.va = 2.6; b.vk = g ? 0 : 3; }
     else if (name === 'drop') { if (g) { b.x = -1.5; b.vx = 2.2; } else { b.y = -1; b.vy = 1; } } else if (name === 'wake') { b.vs = 2.4; b.vy = g ? -1.2 : 0; }
     if (name === 'spin' || name === 'dizzy') b.va *= this.seed % 2 < 1 ? 1 : -1;
   }
-  change() { this.drawn = ''; if (calm.matches || !this.cv) return; this.b.s = .35; this.b.vs = 3; this.b.vy = -1.2; }
+  change() { this.drawn = ''; soon(); if (calm.matches || !this.cv) return; this.b.s = .35; this.b.vs = 3; this.b.vy = -1.2; }
   // 손으로 누르고 끌고 놓기
   grab = e => {
     if (!this.play || e.button || calm.matches) return;
@@ -75,11 +85,11 @@ customElements.define('ai-figure', class extends HTMLElement {
     };
     addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', up);
   };
-  // 한 걸음. 움직이는 동안 true
+  // 한 걸음. 빠르게 움직이면 2, 일하는 중이면 1, 쉬면 0
   step(t, dt) {
     const b = this.b, g = this.kind === 'g', st = this.is(), act = this.act && t - this.act.t < LONG[this.act.name] ? this.act.name : ''; this.now = act;
     if (this.act && !act) this.act = null;
-    if (!act && !st && this.play && !this.held && t > this.next) { this.next = t + 5000 + random() * 9000; if (t - used < DOZE) this.start(IDLE[this.kind][random() * 6 | 0]); }
+    if (!act && !st && this.play && !this.held && t > this.next) { this.next = t + 5000 + random() * 9000; if (t - used < DOZE && t - lone > 7000) lone = t, this.start(IDLE[this.kind][random() * 6 | 0]); }
     const q = act ? (t - this.act.t) / LONG[act] : 0;
     let sT = 1, xT = 0, kT = 0, aT = this.big || st ? .02 : 0;
     if (st === 'busy') { const c = this.classList; if (g) aT = c.contains('thinking') ? .10 : c.contains('writing') ? .30 : .18; else { sT = 1 + (c.contains('writing') ? .07 : .035) * sin(t / (c.contains('writing') ? 170 : 330) + this.seed); kT = c.contains('thinking') ? .05 * sin(t / 700) : 0; } }
@@ -100,11 +110,11 @@ customElements.define('ai-figure', class extends HTMLElement {
       if (roll && this.room) { const [l, r] = this.room; if (b.x < l) { b.x = l; b.vx = abs(b.vx) * .7; b.vs -= 1; } if (b.x > r) { b.x = r; b.vx = -abs(b.vx) * .7; b.vs -= 1; } }
     }
     b.va += (aT - b.va) * min(1, dt * (act === 'spin' || act === 'dizzy' ? 1.1 : 2.6)); b.a += b.va * dt;
-    return !!(act || st || h || this.near) || abs(b.x) + abs(b.y) + abs(b.vx) * .1 + abs(b.vy) * .1 + abs(b.s - 1) + abs(b.vs) * .05 + abs(b.k) + abs(b.vk) * .05 > .004 || abs(b.va) > .03;
+    return act || h || this.near || abs(b.x) + abs(b.y) + abs(b.vx) * .1 + abs(b.vy) * .1 + abs(b.s - 1) + abs(b.vs) * .05 + abs(b.k) + abs(b.vk) * .05 > .004 || abs(b.va - aT) > .03 ? 2 : st ? 1 : 0;
   }
   // 눈: c 눈꺼풀, x와 y 시선, z 크기, g 웃음, q 질끈, d 어질, l 처짐
   eyes(t) {
-    const st = this.is(), act = this.now, b = (t + this.seed) % 4300, wink = b < 190 ? sin(PI * b / 190) : 0, m = { c: wink, x: 0, y: 0, z: 1, g: 0, q: 0, d: 0, l: 0, one: 0 }, c = this.classList;
+    const st = this.is(), act = this.now, b = (t + this.seed) % 4300, wink = b < 190 && !away ? sin(PI * b / 190) : 0, m = { c: wink, x: 0, y: 0, z: 1, g: 0, q: 0, d: 0, l: 0, one: 0 }, c = this.classList;
     if (calm.matches) return { ...m, c: st === 'busy' ? .2 : 0, g: +(act === 'joy') };
     if (this.held?.press || act === 'poke') m.q = 1; else if (act === 'dizzy') m.d = 1; else if (act === 'joy') { m.g = 1; m.z = 1.05; } else if (act === 'send' || act === 'wake' || this.held) m.z = 1.2;
     else if (act === 'sad') { m.l = 1; m.y = .3; m.c = .12; } else if (act === 'no') m.c = 1; else if (act === 'wink') m.one = 1; else if (act === 'sag') m.c = .45; else if (act === 'peek') { const q = (t - this.act.t) / LONG.peek; m.x = q < .42 ? -.7 * ease(q * 9) : .7 * ease((q - .42) * 9) * (1 - ease((q - .85) * 7)) - .7 * (1 - ease((q - .42) * 9)); }
@@ -121,7 +131,7 @@ customElements.define('ai-figure', class extends HTMLElement {
     return m;
   }
   paint(t) {
-    const name = this.who && skin(this.who, this.kind), c = cast[name], cw = this.cv.clientWidth, z = Math.round(cw * devicePixelRatio), body = c && picture(name);
+    const name = this.who && skin(this.who, this.kind), c = name && bodyOf(this.who, this.kind, name), cw = this.cv.clientWidth, z = Math.round(cw * devicePixelRatio), body = c && picture(name);
     if (!z || !body) return;
     const m = this.eyes(t), B = this.b, big = this.big, w = this.clientWidth, n = c.turn, at = n > 1 ? ((B.a % 1) + 1) % 1 * n : 0, still = !this.moving && !big;
     // 쉬고 있는 작은 얼굴은 눈이 바뀔 때만 다시 그린다.
@@ -181,22 +191,23 @@ function bump(list) {
   }
 }
 
-// 보이는 캐릭터만 그린다. 큰 모습과 움직이는 것은 화면 속도대로, 쉬는 작은 얼굴은 1초에 12번까지.
-let slow = 0, busyAt = 0;
-requestAnimationFrame(function frame(t) {
-  requestAnimationFrame(frame);
-  const dt = min(.034, max(.001, (t - clock) / 1000)), tiny = t - slow > 80; clock = t; if (tiny) slow = t;
-  const seen = [], fresh = t - hand.at < 2500;
+// 보이는 캐릭터만 그린다.
+function frame(t) {
+  turning = 0; const gap = min(.1, max(.001, (t - clock) / 1000)), tiny = t - slow > 75, was1 = away; clock = t; if (tiny) slow = t;
+  const seen = [], fresh = t - hand.at < 2500; away = !fresh && (!document.hasFocus() || t - used > 300e3); let big = false;
+  if (away !== was1) for (const f of all) f.drawn = '';
   for (const f of all) {
-    if (!f.moving && !f.big && !tiny) continue;
+    if (!f.moving && !f.big && !tiny && f.drawn || away && f.drawn && !f.moving && !f.act && !f.is()) continue;
     if (!f.checkVisibility()) continue;
     const r = f.getBoundingClientRect(); if (r.bottom < -40 || r.top > innerHeight + 40 || !r.width) continue;
-    f.w = r.width; f.cx = r.left + r.width / 2 - (f.moved && f.kind === 'g' ? f.b.x * f.w : 0); f.cy = r.top + r.height / 2 - (f.moved ? min(0, f.b.y) * f.w : 0); seen.push(f);
+    f.w = r.width; f.cx = r.left + r.width / 2 - (f.moved && f.kind === 'g' ? f.b.x * f.w : 0); f.cy = r.top + r.height / 2 - (f.moved ? min(0, f.b.y) * f.w : 0); seen.push(f); big ||= f.big;
     const dx = hand.x - f.cx, dy = hand.y - f.cy, d = hypot(dx, dy), reach = f.play ? 520 : 90, was = f.px ?? hand.x; f.px = hand.x;
-    f.near = f.play && fresh && d < f.w * .62; f.sweep = clamp((hand.x - was) / f.w / dt, 6); f.sees = fresh && d < reach ? [clamp(dx / (f.w * .9), .85), clamp(dy / (f.w * .9), .8)] : null;
+    f.near = f.play && fresh && d < f.w * .62; f.sweep = clamp((hand.x - was) / f.w / gap, 6); f.sees = fresh && d < reach ? [clamp(dx / (f.w * .9), .85), clamp(dy / (f.w * .9), .8)] : null;
     if (f.play) { const a = f.closest('.scroll, .main, .work')?.getBoundingClientRect(); f.room = a && [(a.left + f.w * .5 - f.cx) / f.w, (a.right - f.w * .5 - f.cx) / f.w, min(0, (a.top + f.w * .52 - f.cy) / f.w)]; }
     if (woke && f.play && t - woke < 60 && !f.act) f.start('wake');
   }
-  bump(seen.filter(f => f.play));
-  for (const f of seen) { f.moving = calm.matches ? false : f.step(t, dt); f.paint(t); }
-});
+  bump(seen.filter(f => f.play)); let pace = 0;
+  for (const f of seen) { f.moving = 0; if (!calm.matches) for (let q = gap; q > .0005; q -= .034) f.moving = f.step(t, min(.034, q)); pace = max(pace, f.moving); f.paint(t); }
+  if (pace > 1) soon(); else if (!turning) { clearTimeout(nap); nap = setTimeout(soon, pace ? 33 : away ? 1000 : big ? 50 : 80); }
+}
+soon();

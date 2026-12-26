@@ -23,13 +23,13 @@ export async function install(tell, program) {
   const stop = new AbortController();
   try {
     const got = await Promise.all(list.map(p => fetch(p.resolved, { signal: stop.signal })));
-    if (got.some(r => !r.ok)) throw new Error(tr`내려받지 못했습니다. 잠시 뒤 다시 해 보세요.`);
+    if (got.some(r => !r.ok)) throw new Error(tr`내려받지 못했습니다. 잠시 뒤 다시 시도하세요.`);
     const total = got.reduce((n, r) => n + Number(r.headers.get('content-length') ?? 0), 0);
     let done = 0;
     for (const [i, r] of got.entries()) {
       const part = [], sum = createHash('sha512');
       for await (const c of r.body) { part.push(c); sum.update(c); done += c.length; tell({ done, total }); }
-      if (`sha512-${sum.digest('base64')}` !== list[i].integrity) throw new Error(tr`받은 파일이 올바르지 않습니다. 다시 해 보세요.`);
+      if (`sha512-${sum.digest('base64')}` !== list[i].integrity) throw new Error(tr`받은 파일이 올바르지 않습니다. 다시 시도하세요.`);
       const to = path.join(shelf, list[i].n), tmp = `${to}.tmp`;
       fs.rmSync(tmp, { recursive: true, force: true });
       untar(await promisify(zlib.gunzip)(Buffer.concat(part)), tmp);
@@ -50,7 +50,7 @@ function untar(b, to) {
     if (kind === 120) long = /\d+ path=(.+)\n/.exec(body.toString('utf8'))?.[1];
     else if (kind === 48 || kind === 0) {
       const rel = full.split('/').slice(1).join('/'), f = path.resolve(to, rel);
-      if (!rel || !f.startsWith(path.resolve(to) + path.sep)) throw new Error(tr`받은 파일이 올바르지 않습니다. 다시 해 보세요.`);
+      if (!rel || !f.startsWith(path.resolve(to) + path.sep)) throw new Error(tr`받은 파일이 올바르지 않습니다. 다시 시도하세요.`);
       fs.mkdirSync(path.dirname(f), { recursive: true });
       fs.writeFileSync(f, body, { mode: path.basename(f) === name ? 0o755 : 0o644 });
     }

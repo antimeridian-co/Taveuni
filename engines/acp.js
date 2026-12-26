@@ -13,13 +13,13 @@ import { reach, shape } from './hand.js';
 import { ROOM as NAME } from './plans.js';
 
 const win = process.platform === 'win32', REST = 10 * 60_000, DAY = 864e5, WAIT = 15 * 60_000;
-const KEYS = /(API_?KEY|TOKEN|SECRET|PASSWORD|CREDENTIALS)$/i; // 다른 서비스의 키는 넘기지 않는다
+export const KEYS = /(API_?KEY|TOKEN|SECRET|PASSWORD|CREDENTIALS)$/i; // 다른 서비스의 키는 넘기지 않는다
 export const at = { trace: null }; // 시험할 때 오가는 줄을 본다(build/meet.mjs)
 const SMALL = /(?<!ge)mini|flash|lite|small|haiku|fast|nano|auto/i;
 const SUM = tr`지금까지의 대화를 이어서 일할 수 있게 정리한다. 부탁받은 일, 정한 것, 고친 파일과 내용, 남은 일을 빠짐없이 적고 인사나 설명은 쓰지 않는다.`;
 
 // ---- 프로그램과 주고받는 줄
-class Line {
+export class Line {
   constructor(exe, args, cwd, env) {
     this.wait = new Map(); this.seats = new Map(); this.n = 0; this.last = '';
     this.p = spawn(exe, args, { cwd, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], env });
@@ -288,7 +288,7 @@ export function agent(def) {
       stop: halt,
       async set(m) { if (m.model) model = m.model; if (m.effort) effort = m.effort; if (line && !line.dead && sid) have = await tune(line, sid, have, { model, effort }).catch(() => have); },
       compact() { if (!busy && sid) run('compact'); },
-      async info() { return { five: null, week: null, memory: use?.size ? Math.min(100, Math.round(use.used / use.size * 100)) : null }; },
+      async info() { return { memory: use?.size ? Math.min(100, Math.round(use.used / use.size * 100)) : null }; },
       close() { ended = true; if (busy) halt(); else bye(); },
     };
   }
@@ -299,7 +299,7 @@ export function agent(def) {
 export function either(api, plan) {
   const on = () => (plan.gate() !== 'off' ? plan : api);
   return {
-    ...api, title: api.title, plan: plan.plan, gate: () => on().gate(), look: () => on().look(), state: () => on().state(), why: e => on().why(e), pick: big => on().pick(big), write: o => on().write(o), open: o => on().open(o),
+    ...api, title: api.title, plan: plan.plan, gate: () => on().gate(), look: () => on().look(), left: async () => on().left?.() ?? null, state: () => on().state(), why: e => on().why(e), pick: big => on().pick(big), write: o => on().write(o), open: o => on().open(o),
     async join(o) { const no = await plan.join(o); if (no === '' && api.gate() !== 'off') api.disconnect(); return no; },
     async connect(...o) { const no = await api.connect(...o); if (!no) plan.disconnect(); return no; },
     disconnect() { on().disconnect(); },

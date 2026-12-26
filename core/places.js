@@ -7,16 +7,17 @@ import { execFile } from 'node:child_process';
 import { GIT } from './setup.js';
 
 const win = process.platform === 'win32', home = os.homedir(), low = p => (win ? p.toLowerCase() : p);
-const within = (p, root) => { const r = path.relative(low(root), low(p)); return !r || (!r.startsWith('..') && !path.isAbsolute(r)); };
+export const within = (p, root) => { const r = path.relative(low(root), low(p)); return !r || (!r.startsWith('..') && !path.isAbsolute(r)); };
 const env = process.env, CLOSED = (win ? [env.SystemRoot, env.ProgramFiles, env['ProgramFiles(x86)'], env.ProgramData, path.join(home, 'AppData'), 'C:\\$Recycle.Bin'] : ['/System', '/Library', '/usr', '/bin', '/sbin', '/etc', '/private', '/var', path.join(home, 'Library')]).filter(Boolean);
 const TEMP = (() => { try { return fs.realpathSync.native(os.tmpdir()); } catch { return os.tmpdir(); } })();
 const dot = p => p.split(/[\\/]/).some(x => x.startsWith('.') || x.startsWith('$'));
 
 // 고를 수 있으면 { dir }, 아니면 { error }
-export function check(dir, own) {
+// top: 드라이브와 사용자 폴더도 받는다. 그 안에 새 폴더를 만들 때 쓴다.
+export function check(dir, own, top = false) {
   let real;
   try { real = fs.realpathSync.native(path.resolve(String(dir))); if (!fs.statSync(real).isDirectory()) throw 0; } catch { return { error: tr`폴더를 찾지 못했습니다.` }; }
-  if (path.dirname(real) === real || low(real) === low(home) || within(home, real)) return { error: tr`더 안쪽 폴더를 고르세요.` };
+  if (!(top && (path.dirname(real) === real || low(real) === low(home))) && (path.dirname(real) === real || low(real) === low(home) || within(home, real))) return { error: tr`더 안쪽 폴더를 고르세요.` };
   if (dot(real) || (CLOSED.some(c => within(real, c)) && !within(real, TEMP)) || own.some(c => within(real, c) || within(c, real))) return { error: tr`이 폴더는 연결할 수 없습니다.` };
   return { dir: real };
 }

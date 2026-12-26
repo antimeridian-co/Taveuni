@@ -8,6 +8,7 @@ export const at = { auth: 'https://auth.openai.com' };
 const FOR = 'https://api.openai.com/v1', USE = 'chatgpt.tokens.use.direct';
 const SCOPE = `openid profile email offline_access resource.invoke ${USE}`, WAIT = 15 * 60_000;
 export const usage = 'https://chatgpt.com/settings/usage';
+export { left } from './codex.js'; // ChatGPT는 남은 양을 알려 주지 않는다. 같은 요금제를 쓰는 Codex의 한도를 대신 보여 준다.
 
 const mine = () => setup.chatgpt ?? {}, keep = more => save({ chatgpt: { ...mine(), ...more } });
 const rand = n => randomBytes(n).toString('base64url');

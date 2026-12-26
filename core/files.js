@@ -169,6 +169,11 @@ export class Files {
     return c;
   }
 
+  // 여러 파일을 한 번에 적는다. list: [파일, 전, 후]를 Buffer나 null로. 글이 아닌 파일은 base64로, 아주 큰 파일은 바뀐 사실만 적는다.
+  recordAll(who, list) {
+    const out = list.map(([file, a, b]) => { const bin = [a, b].some(x => x?.includes(0)), huge = (a?.length ?? 0) + (b?.length ?? 0) > 10_000_000, s = x => (x === null ? null : huge ? '' : x.toString(bin ? 'base64' : 'utf8')); return { id: randomUUID(), at: Date.now(), who, file, before: s(a), after: s(b), ...(bin && { bin }), ...(huge && { huge }) }; });
+    if (out.length) { this.changes.push(...out); this.keep(); } return out.map(c => c.id);
+  }
   keep() {
     put(this.historyFile, JSON.stringify(this.changes));
   }
@@ -186,7 +191,7 @@ export class Files {
     const at = this.inside(file);
     if (!at || shut(at.rel) || !isText(at.rel)) return { error: tr`이 파일은 여기서 고칠 수 없습니다.` };
     const before = this.read(at.rel);
-    if (hash(before) !== base) return { error: tr`파일이 먼저 변경되었습니다. 다시 불러온 뒤 수정하세요.`, stale: true };
+    if (hash(before) !== base) return { error: tr`파일이 그사이 변경되었습니다. 다시 불러온 뒤 수정하세요.`, stale: true };
     fs.writeFileSync(at.abs, text);
     return { change: this.record('me', at.rel, before, text) };
   }
@@ -195,22 +200,24 @@ export class Files {
   // 방 밖에서 고친 파일이 있으면 그 내용을 잃지 않도록 멈춘다.
   revert(id) {
     const from = this.changes.findIndex(c => c.id === id);
-    if (from < 0) return { error: tr`되돌릴 내용이 없습니다.` };
-    const first = new Map(), last = new Map();
+    if (from < 0) return { error: tr`되돌릴 변경이 없습니다.` };
+    const first = new Map(), last = new Map(), bins = new Set(), get = f => (bins.has(f) ? (this.inside(f) && fs.existsSync(this.inside(f).abs) ? fs.readFileSync(this.inside(f).abs).toString('base64') : null) : this.read(f));
     for (const c of this.changes.slice(from)) {
+      if (c.huge) return { error: tr`${josa(c.file, '은/는')} 너무 커서 되돌릴 수 없습니다.` };
+      if (c.bin) bins.add(c.file);
       if (!first.has(c.file)) first.set(c.file, c.before);
       last.set(c.file, c.after);
     }
     for (const [file, after] of last) {
-      if (hash(this.read(file)) !== hash(after)) return { error: tr`${josa(file, '이/가')} 다른 곳에서 변경되어 되돌리지 않았습니다. 코드에서 확인하세요.` };
+      if (hash(get(file)) !== hash(after)) return { error: tr`${josa(file, '이/가')} 다른 곳에서 변경되어 되돌리지 않았습니다. 코드에서 확인하세요.` };
     }
     const done = [];
     for (const [file, before] of first) {
-      const at = this.inside(file), now = this.read(file);
+      const at = this.inside(file), now = get(file), bin = bins.has(file);
       if (!at || now === before) continue;
       if (before === null) fs.rmSync(at.abs);
-      else { fs.mkdirSync(path.dirname(at.abs), { recursive: true }); fs.writeFileSync(at.abs, before); }
-      done.push(this.record('me', file, now, before, tr`되돌림`));
+      else { fs.mkdirSync(path.dirname(at.abs), { recursive: true }); fs.writeFileSync(at.abs, before, bin ? 'base64' : 'utf8'); }
+      const c = this.record('me', file, now, before, tr`되돌림`); if (bin) { c.bin = true; this.keep(); } done.push(c);
     }
     return { done };
   }

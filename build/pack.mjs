@@ -49,8 +49,6 @@ if (os === 'win') {
   put(path.join(app, 'app'));
   await node(path.join(app, 'node.exe'));
   tools(path.join(app, 'app'));
-  fs.mkdirSync(path.join(app, 'app/build'));
-  fs.copyFileSync(path.join(here, 'icon.ico'), path.join(app, 'app/build/icon.ico'));
   face(path.join(app, `${NAME}.exe`));
   fs.rmSync(file('.zip'), { force: true });
   run('C:/Windows/System32/tar.exe', '-a', '-cf', file('.zip'), '-C', stage, NAME);
@@ -62,19 +60,19 @@ if (os === 'win') {
   fs.copyFileSync(path.join(here, 'icon.icns'), path.join(inside, 'Resources/icon.icns'));
   fs.mkdirSync(path.join(inside, 'MacOS'));
   run('swiftc', '-O', '-swift-version', '5', '-target', `${arch === 'x64' ? 'x86_64' : 'arm64'}-apple-macosx13.5`, path.join(root, 'shell/mac.swift'), '-o', path.join(inside, 'MacOS', NAME));
-  const why = (read, send) => ({ ...Object.fromEntries(['Desktop', 'Documents', 'Downloads'].map(k => [`NS${k}FolderUsageDescription`, read])), NSAppleEventsUsageDescription: send });
+  const why = (read, send, hear) => ({ ...Object.fromEntries(['Desktop', 'Documents', 'Downloads'].map(k => [`NS${k}FolderUsageDescription`, read])), NSAppleEventsUsageDescription: send, NSMicrophoneUsageDescription: hear });
   fs.mkdirSync(path.join(inside, 'Resources/en.lproj')); // 권한을 물을 때 맥이 보이는 까닭
   const asks = {
-    ko: ['폴더 크기를 재고, 연결한 프로젝트의 파일을 읽습니다.', '고른 프로그램을 끄고 파일을 휴지통으로 보냅니다.'],
-    ja: ['フォルダのサイズを測り、接続したプロジェクトのファイルを読み込みます。', '選んだアプリを終了し、ファイルをゴミ箱に移動します。'],
-    'zh-Hans': ['计算文件夹大小，并读取已连接项目中的文件。', '退出你选择的 App，并将文件移到废纸篓。'],
-    es: ['Mide el tamaño de las carpetas y lee los archivos de los proyectos que conectas.', 'Cierra las apps que eliges y mueve archivos a la papelera.'],
-    fr: ['Mesure la taille des dossiers et lit les fichiers des projets connectés.', 'Quitte les apps choisies et place des fichiers dans la corbeille.'],
-    de: ['Misst Ordnergrößen und liest Dateien in verbundenen Projekten.', 'Beendet ausgewählte Apps und legt Dateien in den Papierkorb.'],
-    'pt-BR': ['Mede o tamanho das pastas e lê arquivos dos projetos conectados.', 'Encerra os apps escolhidos e move arquivos para o Lixo.'],
+    ko: ['폴더 크기를 재고, 연결한 프로젝트의 파일을 읽습니다.', '고른 프로그램을 끄고 파일을 휴지통으로 보냅니다.', '말소리를 녹음해 고른 AI로 보내고 글자로 바꿉니다.'],
+    ja: ['フォルダのサイズを測り、接続したプロジェクトのファイルを読み込みます。', '選んだアプリを終了し、ファイルをゴミ箱に移動します。', '音声を録音し、選んだAIに送って文字にします。'],
+    'zh-Hans': ['计算文件夹大小，并读取已连接项目中的文件。', '退出你选择的 App，并将文件移到废纸篓。', '录下语音，发送给所选 AI 并转换为文字。'],
+    es: ['Mide el tamaño de las carpetas y lee los archivos de los proyectos que conectas.', 'Cierra las apps que eliges y mueve archivos a la papelera.', 'Graba tu voz y la envía a la IA elegida para convertirla en texto.'],
+    fr: ['Mesure la taille des dossiers et lit les fichiers des projets connectés.', 'Quitte les apps choisies et place des fichiers dans la corbeille.', 'Enregistre votre voix et l’envoie à l’IA choisie pour la transcrire.'],
+    de: ['Misst Ordnergrößen und liest Dateien in verbundenen Projekten.', 'Beendet ausgewählte Apps und legt Dateien in den Papierkorb.', 'Nimmt Ihre Stimme auf und sendet sie an die gewählte KI, um sie in Text umzuwandeln.'],
+    'pt-BR': ['Mede o tamanho das pastas e lê arquivos dos projetos conectados.', 'Encerra os apps escolhidos e move arquivos para o Lixo.', 'Grava sua voz e envia à IA escolhida para transformar em texto.'],
   };
   for (const [l, a] of Object.entries(asks)) { fs.mkdirSync(path.join(inside, `Resources/${l}.lproj`)); fs.writeFileSync(path.join(inside, `Resources/${l}.lproj/InfoPlist.strings`), Object.entries(why(...a)).map(([k, v]) => `"${k}" = "${v}";\n`).join('')); }
-  const list = { CFBundleName: 'Taveuni', CFBundleDisplayName: 'Taveuni', CFBundleIdentifier: 'io.github.kwanuph.taveuni', CFBundleVersion: version, CFBundleShortVersionString: version, CFBundlePackageType: 'APPL', CFBundleExecutable: NAME, CFBundleIconFile: 'icon', CFBundleDevelopmentRegion: 'en', LSMinimumSystemVersion: '13.5', ...why('Measures folder sizes and reads files in projects you connect.', 'Quits the apps you choose and moves files to the Trash.') };
+  const list = { CFBundleName: 'Taveuni', CFBundleDisplayName: 'Taveuni', CFBundleIdentifier: 'io.github.kwanuph.taveuni', CFBundleVersion: version, CFBundleShortVersionString: version, CFBundlePackageType: 'APPL', CFBundleExecutable: NAME, CFBundleIconFile: 'icon', CFBundleDevelopmentRegion: 'en', LSMinimumSystemVersion: '13.5', ...why('Measures folder sizes and reads files in projects you connect.', 'Quits the apps you choose and moves files to the Trash.', 'Records your voice and sends it to the AI you choose to turn it into text.') };
   fs.writeFileSync(path.join(inside, 'Info.plist'), `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0"><dict>\n${Object.entries(list).map(([k, v]) => `<key>${k}</key><string>${v}</string>`).join('\n')}\n<key>LSUIElement</key><true/>\n<key>NSHighResolutionCapable</key><true/>\n</dict></plist>\n`);
   if (process.platform === 'darwin') {
     for (const f of ['.zip', '.dmg']) fs.rmSync(file(f), { force: true });
@@ -82,7 +80,7 @@ if (os === 'win') {
     if (id) {
       const jit = path.join(out, 'node.plist'), sign = (...a) => run('codesign', '--force', '--timestamp', '--options', 'runtime', '--sign', id, ...a);
       fs.writeFileSync(jit, '<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0"><dict><key>com.apple.security.cs.allow-jit</key><true/><key>com.apple.security.cs.allow-unsigned-executable-memory</key><true/></dict></plist>\n');
-      sign('--entitlements', jit, path.join(inside, 'Resources/node')); sign(app); zip();
+      sign('--entitlements', jit, path.join(inside, 'Resources/node')); const ear = path.join(out, 'app.plist'); fs.writeFileSync(ear, fs.readFileSync(jit, 'utf8').replace(/<dict>.*<\/dict>/, '<dict><key>com.apple.security.device.audio-input</key><true/></dict>')); sign('--entitlements', ear, app); zip();
       run('xcrun', 'notarytool', 'submit', file('.zip'), '--wait', '--key', process.env.APPLE_KEY, '--key-id', process.env.APPLE_KEY_ID, '--issuer', process.env.APPLE_ISSUER);
       run('xcrun', 'stapler', 'staple', app); fs.rmSync(file('.zip'));
     } else run('codesign', '--force', '--deep', '--sign', '-', app);

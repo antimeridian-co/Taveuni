@@ -47,7 +47,10 @@ export function zone(z) {
   let f = null; try { f = { name, f: new Intl.DateTimeFormat('en-US', { timeZone: name, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric' }) }; } catch {}
   zones.set(z, f); return f;
 }
-const shift = (z, t) => { const o = {}; for (const p of z.f.formatToParts(t)) o[p.type] = +p.value; return Date.UTC(o.year, o.month - 1, o.day, o.hour, o.minute, o.second) - Math.floor(t / 1000) * 1000; };
+const drift = (z, t) => { const o = {}; for (const p of z.f.formatToParts(t)) o[p.type] = +p.value; return Date.UTC(o.year, o.month - 1, o.day, o.hour, o.minute, o.second) - Math.floor(t / 1000) * 1000; };
+// 시간대를 묻는 일은 느리다. 하루의 처음과 끝이 같으면 그날은 모두 같으므로 날마다 한 번만 묻는다.
+const dawn = (z, d) => { z.days ??= new Map(); let v = z.days.get(d); if (v === undefined) { if (z.days.size > 40000) z.days.clear(); z.days.set(d, v = drift(z, d * DAY)); } return v; };
+const shift = (z, t) => { const d = Math.floor(t / DAY), v = dawn(z, d); return v === dawn(z, d + 1) ? v : drift(z, t); };
 // 벽시계 시각을 실제 시각으로, 실제 시각을 벽시계 시각으로
 export function real(w, tz) { const z = zone(tz ?? HERE) ?? zone(HERE); let t = w - shift(z, w); t = w - shift(z, t); return t; }
 export const wall = (t, tz) => t + shift(zone(tz ?? HERE) ?? zone(HERE), t);
@@ -109,19 +112,19 @@ export function read(c) {
   };
 }
 // 한 파일 안의 일정을 from과 to 사이의 하루하루로 편다. key는 되풀이 가운데 어느 것인지 가리킨다.
-export function spread(cal, from, to) {
+export function spread(cal, from, to, want) {
   const l = cal.subs.filter(c => KINDS.includes(c.name)), out = [];
   for (const c of l.filter(c => !get(c, 'RECURRENCE-ID'))) {
-    const e = read(c); if (e.off) continue;
+    const e = read(c); if (e.off || (want && !want(e))) continue;
     if (!e.start) { out.push({ ...e, key: '', at: null, end: null }); continue; }
     const s = e.start, over = new Map(l.filter(x => get(x, 'RECURRENCE-ID') && (get(x, 'UID')?.value ?? '') === e.uid).map(x => [at(time(get(x, 'RECURRENCE-ID')) ?? s), x]));
     const skip = new Set(c.props.filter(p => p.name === 'EXDATE').flatMap(p => p.value.split(',').map(v => { const t = time({ value: v, params: p.params }); return t && at(t); })));
     const one = (e, w, key, st = s) => { const a = st.all ? real(w) : real(w, st.tz), z = st.all ? real(w + Math.max(DAY, e.len)) : a + e.len; if (z > from || (a >= from && z === a)) if (a < to) out.push({ ...e, key, at: a, end: z, all: st.all, day: date(st.all ? w : wall(a)), last: date(st.all ? w + Math.max(DAY, e.len) - DAY : wall(Math.max(a, z - 1))) }); };
-    if (!e.rule) { one(e, s.w, ''); continue; }
+    if (!e.rule || e.loose) { one(e, s.w, ''); continue; }
     const more = c.props.filter(p => p.name === 'RDATE').flatMap(p => p.value.split(',').map(v => time({ value: v, params: p.params })?.w).filter(x => x !== undefined));
     const r = rule(e.rule), far = (s.all ? to + DAY : wall(to, s.tz)) + DAY, near = Math.min(from, ...[]) - e.len - 2 * DAY; let guard = 0;
     const each = w => { const t = s.all ? real(w) : real(w, s.tz); if (skip.has(t)) return; const o = over.get(t); if (o) { over.delete(t); const x = read(o); if (!x.off && x.start) one({ ...x, rule: e.rule }, x.start.w, String(t), x.start); return; } if (t < near) return; one(e, w, String(t)); };
-    for (const w of walk(s.w, r, s.tz, s.all)) { if (w > far || guard++ > 30000) break; each(w); }
+    for (const w of walk(s.w, r, s.tz, s.all)) { if (w > far || guard++ > 30000) break; if (w >= near) each(w); } // 보는 날짜보다 앞선 것은 시간대를 따지지 않고 넘긴다
     for (const w of more) each(w);
     for (const [t, o] of over) { const x = read(o); if (!x.off && x.start) one({ ...x, rule: e.rule }, x.start.w, String(t), x.start); }
   }

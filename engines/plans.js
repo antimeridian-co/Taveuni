@@ -3,7 +3,7 @@
 // extra: 덧붙일 인자. js: Node로 띄운다. login: 프로그램 안에서 로그인하는 방식. sign: 로그인만 하는 명령. clean: 넘기지 않을 환경 변수. page: 사용량을 보는 곳.
 // 어느 프로그램이든 명령 실행과 파일 수정을 막고, 방이 쥐여 준 도구(ROOM)만 묻지 않고 쓰게 한다. 저장할지는 방이 따로 묻는다.
 export const ROOM = 'taveuni_room';
-const HANDS = 'ask calendar change computer decide decided event find finish fix keep make pass plan propose read recall records tidy'.split(' '); // 방의 도구. 이름을 하나씩 적어야 하는 프로그램에 쓴다
+const HANDS = 'ask calendar change computer decide decided event find finish fix keep learn make pass plan propose read recall records tidy'.split(' '); // 방의 도구. 이름을 하나씩 적어야 하는 프로그램에 쓴다
 const SHELL = ['bash', 'powershell', 'list_bash', 'list_powershell', 'read_bash', 'read_powershell', 'stop_bash', 'stop_powershell', 'write_bash', 'write_powershell'];
 const FILES = ['apply_patch', 'create', 'edit', 'view', 'glob', 'grep', 'rg', 'list_agents', 'read_agent', 'task', 'write_agent', 'ask_user', 'run_program', 'skill'];
 

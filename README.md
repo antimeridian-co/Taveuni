@@ -1,4 +1,4 @@
-# Taveuni
+<h1><picture><source media="(prefers-color-scheme: dark)" srcset="docs/logo-dark.png"><img src="docs/logo.png" alt="Taveuni" height="72"></picture></h1>
 
 A desktop app for looking after your computer and working with AI. For Windows and Mac.
 
@@ -31,7 +31,9 @@ Downloaded files are not signed yet, so the first launch shows a warning. On Win
 ## What it does
 
 - **Computer**: see what uses the CPU, memory and graphics. Clean caches, find files, remove duplicates, uninstall and update programs, manage startup apps and services.
-- **AI**: sign in to ChatGPT, Gemini, Grok, GitHub Copilot, Mistral, Qwen, Kimi or OpenRouter with your own account, connect Claude, DeepSeek and others with an API key, or run a local model with Ollama or LM Studio. Talk to a secretary, staff and critics that you set up yourself. Files are saved after you approve.
+- **AI**: sign in to ChatGPT, Gemini, Grok, GitHub Copilot, Mistral, Qwen, Kimi or OpenRouter with your own account, connect Claude, DeepSeek and others with an API key, or run a local model with Ollama or LM Studio.
+- **Projects**: put several AI members to work on one folder. They ask before saving files or running commands, unless you turn that off. Each can work in its own copy, and you choose which changes to keep.
+- **Chats**: talk to a secretary, staff, critics and personas that you set up yourself. Type or speak.
 - **Calendar**: events, to-dos and notes, synced with iCloud, Naver, Yahoo, Fastmail, Nextcloud and other CalDAV calendars. Google and Outlook are read-only for now. To sync your own computers without a calendar account, choose a folder in OneDrive, iCloud Drive, Google Drive or Dropbox.
 - **Desktop**: a widget with today's events, to-dos and notes, and a marble that rolls around the screen and opens a window when you click it.
 - **Files**: send to other devices with LocalSend or Tailscale.

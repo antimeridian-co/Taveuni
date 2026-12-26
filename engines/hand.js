@@ -13,7 +13,7 @@ export const shape = t => ({ name: t.name, description: t.about, parameters: lea
 
 export async function reach(hands, { guard, ask, signal }, name, args) {
   const t = hands.find(x => x.name === name), got = t && args && z.object(t.input).safeParse(args);
-  if (!t) return { ok: false, text: tr`이 방에서는 쓰지 않는 도구다.` };
+  if (!t) return { ok: false, text: tr`여기서는 쓰지 않는 도구다.` };
   if (!got?.success) return { ok: false, text: tr`입력이 맞지 않는다. ${got ? got.error.issues.map(i => `${i.path.join('.')}: ${i.message}`).join(', ') : 'JSON'}` };
   const g = guard(t.name, got.data), a = g.act === 'deny' ? { ok: false, why: g.why } : g.act === 'ask' ? await ask(t.name, got.data, signal) : { ok: true };
   if (!a.ok) return { ok: false, text: a.why, halt: a.halt };

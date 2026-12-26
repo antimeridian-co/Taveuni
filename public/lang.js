@@ -24,6 +24,8 @@ export function tr(s, ...v) {
   let k = keys.get(s); if (k === undefined) keys.set(s, k = s.reduce((a, x, i) => `${a}{${i - 1}}${x}`));
   return fill(book[k] ?? more[k] ?? k, v);
 }
+// 나란히 놓는 사실 사이의 넓은 빈칸
+export const GAP = '\u2003';
 export const word = s => (lang === 'ko' ? s : fill(book[s] ?? more[s] ?? s, []));
 // 처음부터 한국어로 적힌 화면(index.html)을 옮긴다
 export const sheet = html => html.replace('<html lang="ko">', `<html lang="${lang}">`).replace(/(>\s*)([^<>]*[가-힣][^<>]*?)(\s*<)|((?:aria-label|title|placeholder)=")([^"]*[가-힣][^"]*)(")/g, (_, a, s, b, c, t, d) => (s ? a + word(s) + b : c + word(t) + d));

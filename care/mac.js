@@ -47,15 +47,23 @@ export function scan(d, min, each, skip = SKIP()) {
   });
   return { job, stop: () => { off = true; end(); } };
 }
-const sweep = (list, days, self, dry, tell) => new Promise(done => { const out = new Map(), w = new Worker(new URL('./walk.js', import.meta.url), { workerData: {} }), q = [...list]; let sum = 0; const next = () => { const top = q.shift(); if (top === undefined) { w.terminate(); done(out); } else w.postMessage({ do: 'sweep', top, days, self, dry }); }; w.on('message', m => { if (Array.isArray(m)) return tell?.(sum + m[1]); sum += m.size; out.set(m.top, m); next(); }); w.on('error', e => { console.error(e); next(); }); next(); });
-export const sum = (list, days, self) => sweep(list, days, self, true);
-export const wipe = (list, days, self, tell) => sweep(list, days, self, false, tell).then(m => [...m.values()].reduce((r, x) => ({ size: r.size + x.size, n: r.n + x.n, kept: r.kept + x.kept }), { size: 0, n: 0, kept: 0 }));
+const sweep = (list, days, self, dry, how = {}) => new Promise(done => { const out = new Map(), w = new Worker(new URL('./walk.js', import.meta.url), { workerData: {} }), q = [...list]; let sum = 0, now = 0, off = false; const next = () => { const top = q.shift(); if (top === undefined) { w.terminate(); done(out); } else w.postMessage({ do: 'sweep', top, days, self, dry }); }; how.hold?.(() => { off = true; w.terminate(); out.set('', { size: now, n: 0, kept: 0 }); done(out); }); w.on('message', m => { if (off) return; if (Array.isArray(m)) { now = m[1]; return how.tell?.(sum + now); } sum += m.size; now = 0; out.set(m.top, m); how.done?.(m.top, m.size); next(); }); w.on('error', e => { console.error(e); next(); }); next(); });
+// 어떤 프로그램이 그 폴더에서 일하고 있거나 그 안의 파일을 열고 있는지. 맥은 연 파일도 지워지므로 언제나 먼저 본다.
+export async function using(list) {
+  const out = new Map(list.map(p => [p, []])), real = new Map(); for (const p of list) try { real.set(fs.realpathSync(p), p); } catch {} if (!real.size) return out;
+  const r = await sh('/usr/sbin/lsof', ['-w', '-n', '-P', '+c', '0', '-u', String(UID), '-F', 'pcn'], 60_000); if (!/^p\d+$/m.test(r.out)) throw new Error('lsof'); let who = '', me = false;
+  for (const l of r.out.split('\n')) { if (l[0] === 'p') me = +l.slice(1) === process.pid; else if (l[0] === 'c') who = l.slice(1).replace(/\\x([0-9a-f]{2})/gi, (_, h) => String.fromCharCode(parseInt(h, 16))); else if (l[0] === 'n' && l[1] === '/' && !me) for (let p = l.slice(1), was = ''; p !== was; was = p, p = path.dirname(p)) { const at = out.get(real.get(p)); if (at && !at.includes(who)) at.push(who); } }
+  return out;
+}
+export async function sum(list, days, self) { const [m, by] = await Promise.all([sweep(list, days, self, true), using(list)]); return new Map([...m].map(([p, x]) => [p, days && by.get(p)?.length ? { size: 0, n: 0, at: x.last, by: [] } : { size: x.size, n: x.n, at: x.last, by: days ? [] : by.get(p) ?? [] }])); }
+export const wipe = async (list, days, self, how) => sweep(days ? await using(list).then(by => list.filter(p => !by.get(p)?.length)) : list, days, self, false, how).then(m => [...m.values()].reduce((r, x) => ({ size: r.size + x.size, n: r.n + x.n, kept: r.kept + x.kept }), { size: 0, n: 0, kept: 0 }));
 
 // ---- 휴지통. 되돌릴 때 쓰도록 옮긴 곳과 있던 곳을 함께 적는다.
-const trashed = () => { if (!full()) return null; try { return fs.readdirSync(BIN).filter(n => n !== '.DS_Store').map(n => { const p = path.join(BIN, n), s = fs.lstatSync(p); return { from: `/${n}`, size: s.isDirectory() ? 0 : s.size, at: s.ctimeMs }; }); } catch { return null; } };
+const trashed = () => { if (!full()) return null; try { return fs.readdirSync(BIN).filter(n => n !== '.DS_Store').map(n => { const p = path.join(BIN, n), s = fs.lstatSync(p); return { from: `/${n}`, size: s.isDirectory() ? 0 : s.size, at: s.ctimeMs, mark: p }; }); } catch { return null; } };
 export const trash = list => jxa(`return A.map(p => { const out = Ref(), err = Ref(), ok = $.NSFileManager.defaultManager.trashItemAtURLResultingItemURLError($.NSURL.fileURLWithPath(p), out, err); return { ok, at: p, more: ok ? S(out[0].path) + '\\n' + p : S(err[0].localizedDescription) }; });`, list);
-export const restore = marks => jxa(`return A.map(m => { const [from, to] = m.split('\\n'), F = $.NSFileManager.defaultManager, err = Ref(); if (F.fileExistsAtPath(to)) return { ok: false, at: to, more: ${JSON.stringify(tr`그 자리에 같은 이름이 있습니다.`)} }; const ok = F.moveItemAtPathToPathError(from, to, err); return { ok, at: to, more: ok ? '' : S(err[0].localizedDescription) }; });`, marks);
+export const restore = marks => jxa(`return A.map(m => { const [from, to] = m.split('\\n'), F = $.NSFileManager.defaultManager, err = Ref(); if (F.fileExistsAtPath(to)) return { ok: false, at: to, more: ${JSON.stringify(tr`원래 위치에 같은 이름의 파일이 있습니다.`)} }; const ok = F.moveItemAtPathToPathError(from, to, err); return { ok, at: to, more: ok ? '' : S(err[0].localizedDescription) }; });`, marks);
 export const inBin = async () => trashed() ?? [];
+export function purge(mark) { if (path.dirname(mark) !== BIN) return false; try { fs.rmSync(mark, { recursive: true, force: true }); return !fs.existsSync(mark); } catch { return false; } }
 export async function empty() { const l = trashed(); if (l) { for (const f of l) try { fs.rmSync(path.join(BIN, f.from.slice(1)), { recursive: true, force: true }); } catch {} return !(trashed() ?? []).length; } return (await sh('/usr/bin/osascript', ['-e', 'tell application "Finder" to empty trash'], 600_000)).ok; }
 
 // ---- 켜져 있는 프로그램
@@ -141,10 +149,10 @@ const CACHES = ['Cache', 'Code Cache', 'GPUCache', 'DawnGraphiteCache', 'DawnWeb
 // 전체 디스크 접근 권한이 없으면 개발 도구의 캐시만 살핀다. 브라우저와 앱의 캐시, 내려받기 폴더는 열지 않는다.
 export function junk(all = full()) {
   const C = path.join(LIB, 'Caches'), S = path.join(LIB, 'Application Support'), at = (...p) => p.filter(has), tmp = os.tmpdir(), out = [
-    { id: 'xcode', name: tr`Xcode 빌드 파일`, note: tr`다음 빌드 때 다시 만들어집니다.`, on: true, busy: ['xcode'], at: at(`${LIB}/Developer/Xcode/DerivedData`) },
+    { id: 'xcode', name: tr`Xcode 빌드 파일`, note: tr`다음에 빌드할 때 다시 만들어집니다.`, on: true, busy: ['xcode'], at: at(`${LIB}/Developer/Xcode/DerivedData`) },
     { id: 'brew', name: tr`Homebrew 내려받기`, note: tr`설치하고 남은 파일입니다.`, on: true, at: at(`${C}/Homebrew`) },
     { id: 'pip', name: tr`Python 패키지 캐시`, note: tr`필요할 때 다시 내려받습니다.`, on: true, at: at(`${C}/pip`, `${C}/pypoetry`) },
-    { id: 'uv', name: tr`uv 패키지 캐시`, note: tr`필요할 때 다시 내려받습니다. 프로젝트가 쓰는 파일은 남아 실제로 비는 용량은 더 적을 수 있습니다.`, on: true, at: at(`${H}/.cache/uv`) },
+    { id: 'uv', name: tr`uv 패키지 캐시`, note: tr`필요할 때 다시 내려받습니다. 코드 폴더에서 사용하는 파일은 남으므로 실제로 확보되는 용량은 더 적을 수 있습니다.`, on: true, at: at(`${H}/.cache/uv`) },
     { id: 'npm', name: tr`Node 패키지 캐시`, note: tr`필요할 때 다시 내려받습니다.`, on: true, at: at(`${H}/.npm/_cacache`, `${H}/.npm/_logs`, `${C}/Yarn`, `${C}/pnpm`, `${H}/.bun/install/cache`) },
     { id: 'build', name: tr`그 밖의 개발 캐시`, note: tr`Gradle, Go, Cargo, CocoaPods. 다음 빌드 때 다시 내려받습니다.`, at: at(`${H}/.gradle/caches`, `${C}/go-build`, `${H}/.cargo/registry/cache`, `${C}/CocoaPods`) },
     { id: 'temp', name: tr`임시 파일`, note: tr`일주일 넘게 바뀌지 않은 파일만 지웁니다.`, on: true, days: 7, self: true, at: (all ? ls(tmp) : []).filter(f => !/^claude/i.test(f.name)).map(f => path.join(tmp, f.name)) },

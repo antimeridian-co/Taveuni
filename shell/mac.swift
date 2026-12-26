@@ -41,7 +41,7 @@ final class Sheet: WKWebView { override func acceptsFirstMouse(for event: NSEven
 final class Web: NSObject, WKScriptMessageHandler, WKUIDelegate, WKNavigationDelegate, WKDownloadDelegate {
   let view: Sheet, path: String; var said: (String) -> Void = { _ in }, came: () -> Void = {}, ready = false
   init(_ path: String) {
-    let c = WKWebViewConfiguration(), ear = Ear(); self.path = path; c.userContentController.add(ear, name: "taveuni"); view = Sheet(frame: .zero, configuration: c)
+    let c = WKWebViewConfiguration(), ear = Ear(); self.path = path; c.mediaTypesRequiringUserActionForPlayback = []; c.userContentController.add(ear, name: "taveuni"); view = Sheet(frame: .zero, configuration: c)
     super.init(); ear.web = self; view.uiDelegate = self; view.navigationDelegate = self; view.autoresizingMask = [.width, .height]; view.allowsMagnification = false
   }
   // 화면이 이쪽을 붙들어 놓아주지 않는 일을 막는다
@@ -61,6 +61,8 @@ final class Web: NSObject, WKScriptMessageHandler, WKUIDelegate, WKNavigationDel
   func away(_ u: URL) { if ["http", "https", "mailto"].contains(u.scheme ?? "") { NSWorkspace.shared.open(u) } }
   func webView(_ w: WKWebView, createWebViewWith c: WKWebViewConfiguration, for a: WKNavigationAction, windowFeatures f: WKWindowFeatures) -> WKWebView? { if let u = a.request.url { away(u) }; return nil }
   func webView(_ w: WKWebView, runOpenPanelWith p: WKOpenPanelParameters, initiatedByFrame f: WKFrameInfo, completionHandler done: @escaping ([URL]?) -> Void) { let o = NSOpenPanel(); o.allowsMultipleSelection = p.allowsMultipleSelection; o.canChooseDirectories = p.allowsDirectories; o.begin { done($0 == .OK ? o.urls : nil) } }
+  // 이 앱의 화면이 부탁한 마이크만 허락한다. 처음에는 macOS가 한 번 묻는다.
+  func webView(_ w: WKWebView, requestMediaCapturePermissionFor o: WKSecurityOrigin, initiatedByFrame f: WKFrameInfo, type: WKMediaCaptureType, decisionHandler done: @escaping (WKPermissionDecision) -> Void) { done(type == .microphone && f.isMainFrame && o.host == "127.0.0.1" ? .grant : .deny) }
   func webView(_ w: WKWebView, navigationAction a: WKNavigationAction, didBecome d: WKDownload) { d.delegate = self }
   func download(_ d: WKDownload, decideDestinationUsing r: URLResponse, suggestedFilename n: String, completionHandler done: @escaping (URL?) -> Void) { let s = NSSavePanel(); s.nameFieldStringValue = n; s.begin { ok in if ok == .OK, let u = s.url { try? FileManager.default.removeItem(at: u); done(u) } else { done(nil) } } }
 }
@@ -72,7 +74,7 @@ func kept(_ k: String) -> NSPoint? { guard let a = UserDefaults.standard.array(f
 func inside(_ r: NSRect) -> NSPoint { let a = (NSScreen.screens.max { let x = $0.visibleFrame.intersection(r), y = $1.visibleFrame.intersection(r); return x.width * x.height < y.width * y.height } ?? NSScreen.main)?.visibleFrame ?? r; return NSPoint(x: max(a.minX, min(r.minX, a.maxX - r.width)), y: max(a.minY, min(r.minY, a.maxY - r.height))) }
 
 final class Hub: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUserNotificationCenterDelegate, NSPopoverDelegate {
-  var view: [String: Any] = [:], over = false, press: NSEvent?, hotNow = "", hotRef: EventHotKeyRef?, shut = Date.distantPast
+  var view: [String: Any] = [:], over = false, press: NSEvent?, hotNow = "", worn = "glass", hotRef: EventHotKeyRef?, shut = Date.distantPast
   var item: NSStatusItem!, menu = NSMenu(), face: NSWindow?, faceWeb: Web?, pane: Panel?, paneWeb: Web?, span = "", pop: NSPopover?, popWeb: Web?, ball: Ball?
   func text(_ k: String, _ or: String) -> String { (view["words"] as? [String: Any])?[k] as? String ?? or }
   func on(_ k: String) -> Bool { view[k] as? Bool ?? false }
@@ -80,7 +82,7 @@ final class Hub: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUserNotifi
 
   func applicationDidFinishLaunching(_ n: Notification) {
     item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-    if let b = item.button { let i = NSImage(contentsOfFile: res + "/app/public/icon.png"); i?.size = NSSize(width: 18, height: 18); b.image = i; b.target = self; b.action = #selector(tapped); b.sendAction(on: [.leftMouseUp, .rightMouseUp]); b.setAccessibilityLabel("Taveuni") }
+    if let b = item.button { let i = NSImage(contentsOfFile: res + "/app/public/menu.png"); i?.size = NSSize(width: 18, height: 18); i?.isTemplate = true; b.image = i; b.target = self; b.action = #selector(tapped); b.sendAction(on: [.leftMouseUp, .rightMouseUp]); b.setAccessibilityLabel("Taveuni") }
     bar(); hotkeys(); NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { self.press = $0; return $0 }
     if Bundle.main.bundleIdentifier != nil { UNUserNotificationCenter.current().delegate = self }
     NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { _ in if let p = self.pane { p.setFrameOrigin(inside(p.frame)) }; self.ball?.wake() }
@@ -131,6 +133,7 @@ final class Hub: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUserNotifi
     let floor = str("roof", "desk") != "top"
     if on("widget") { widget(floor) } else { pane?.close(); pane = nil; paneWeb = nil; span = "" }
     if on("roll") { if ball == nil { ball = Ball(self) }; ball?.set(str("look", "g"), str("size", "m"), floor) } else { ball?.end(); ball = nil }
+    let k = str("icon", "glass"); if k != worn { worn = k; UserDefaults.standard.set(k, forKey: "icon"); NSApp.applicationIconImage = k == "glass" ? nil : NSImage(contentsOfFile: res + "/app/public/face/\(k)-mac.png") } // 켜져 있는 동안 Dock에 보이는 그림
     hot(str("hot", ""))
   }
 
@@ -141,7 +144,12 @@ final class Hub: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUserNotifi
       let a = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1280, height: 800), s = NSSize(width: min(1280, a.width * 0.92), height: min(840, a.height * 0.92))
       let w = NSWindow(contentRect: NSRect(x: a.midX - s.width / 2, y: a.midY - s.height / 2, width: s.width, height: s.height), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
       w.title = "Taveuni"; w.titleVisibility = .hidden; w.titlebarAppearsTransparent = true; w.isReleasedWhenClosed = false; w.minSize = NSSize(width: 440, height: 480); w.backgroundColor = NSColor(red: 0.937, green: 0.937, blue: 0.953, alpha: 1); w.appearance = NSAppearance(named: .aqua); w.delegate = self; w.setFrameAutosaveName("face")
-      let web = Web(at.isEmpty ? "" : "#" + at); web.view.frame = w.contentView!.bounds; w.contentView!.addSubview(web.view); web.said = { [weak self] in self?.heard($0, w) }; face = w; faceWeb = web; DispatchQueue.global().async { if Server.up() { DispatchQueue.main.async { web.go() } } }
+      let web = Web(at.isEmpty ? "" : "#" + at); web.view.frame = w.contentView!.bounds; w.contentView!.addSubview(web.view); web.said = { [weak self] in self?.heard($0, w) }; face = w;
+      // 화면이 뜨기 전에는 가운데에 앱의 그림을, 아래에 회사 이름을 둔다
+      let b = w.contentView!.bounds, mark = NSImageView(frame: NSRect(x: b.midX - 38, y: b.midY - 38, width: 76, height: 76)); mark.image = NSImage(contentsOfFile: res + "/app/public/face/\(UserDefaults.standard.string(forKey: "icon") ?? "glass").png"); mark.imageScaling = .scaleProportionallyUpOrDown; mark.autoresizingMask = [.minXMargin, .maxXMargin, .minYMargin, .maxYMargin]
+      let firm = NSTextField(labelWithString: "Antimeridian"); firm.font = NSFont(name: "PretendardVariable-Medium", size: 13) ?? NSFont(name: "Pretendard-Medium", size: 13) ?? NSFont.systemFont(ofSize: 13, weight: .medium); firm.textColor = NSColor(red: 0.376, green: 0.384, blue: 0.42, alpha: 1); firm.alignment = .center; firm.frame = NSRect(x: 0, y: 26, width: b.width, height: 20); firm.autoresizingMask = [.width, .maxYMargin]
+      w.contentView!.addSubview(mark); w.contentView!.addSubview(firm); web.view.alphaValue = 0; web.came = { [weak web, weak mark, weak firm] in web?.view.alphaValue = 1; mark?.removeFromSuperview(); firm?.removeFromSuperview() }
+       faceWeb = web; DispatchQueue.global().async { if Server.up() { DispatchQueue.main.async { web.go() } } }
     } else if !at.isEmpty { faceWeb?.hash(at) }
     if face!.isMiniaturized { face!.deminiaturize(nil) }; face!.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true); if let v = faceWeb?.view { face!.makeFirstResponder(v) }
   }
@@ -151,6 +159,7 @@ final class Hub: NSObject, NSApplicationDelegate, NSWindowDelegate, UNUserNotifi
     if s.hasPrefix("open:") { show(String(s.dropFirst(5))); return }
     guard let w = w else { return }
     if s.hasPrefix("zoom:"), let z = Double(s.dropFirst(5)), z >= 50, z <= 200 { if w === face { faceWeb?.view.pageZoom = CGFloat(z / 100) }; return }
+    if s == "voice" { if w === face, let v = faceWeb?.view { w.makeFirstResponder(v) }; NSApp.sendAction(Selector(("startDictation:")), to: nil, from: nil); return } // 맥의 받아쓰기
     if s == "drag", let e = press { if e.clickCount == 2 && w === face { w.performZoom(nil) } else if NSEvent.pressedMouseButtons & 1 == 1 { w.performDrag(with: e) } }
     if s == "close" { if w === face { w.performClose(nil) } else { pop?.close() } }
     if s.hasPrefix("h:"), let h = Double(s.dropFirst(2)) { if w === pane, span != "l" { let t = w.frame.maxY, k = max(90, min(size().height, h)); w.setFrame(NSRect(x: w.frame.minX, y: t - k, width: w.frame.width, height: k), display: true) } else if let p = pop, w === popWeb?.view.window { p.contentSize = NSSize(width: 340, height: max(160, min(620, h))) } }

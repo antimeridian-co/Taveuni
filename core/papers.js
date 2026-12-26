@@ -41,10 +41,10 @@ const OFFICE = {
 export function paper(name, b) {
   const ext = path.extname(name).toLowerCase();
   try {
-    if (ext === '.pdf') return b.subarray(0, 1024).includes('%PDF-') ? { pdf: true } : { error: tr`깨진 PDF입니다.` };
+    if (ext === '.pdf') return b.subarray(0, 1024).includes('%PDF-') ? { pdf: true } : { error: tr`손상된 PDF입니다.` };
     const text = OFFICE[ext] ? OFFICE[ext](unzip(b)) : PLAIN.test(ext) ? decode(b) : null;
-    if (text === null) return { error: ext === '.hwp' ? tr`hwp는 hwpx나 PDF로 저장해 첨부하세요.` : tr`읽을 수 없는 형식입니다.` };
-    if (!text.trim()) return { error: tr`글이 없습니다.` };
+    if (text === null) return { error: ext === '.hwp' ? tr`hwp 파일은 hwpx나 PDF로 저장한 뒤 첨부하세요.` : tr`읽을 수 없는 형식입니다.` };
+    if (!text.trim()) return { error: tr`텍스트가 없는 문서입니다.` };
     return { text: text.length > MOST ? tr`${text.slice(0, MOST)}\n(뒤가 더 있다)` : text };
   } catch { return { error: tr`읽지 못했습니다.` }; }
 }

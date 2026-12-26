@@ -8,10 +8,12 @@ const root = path.join(os.homedir(), '.claude'), logs = path.join(root, 'project
 const has = (b, s) => b.includes(s), json = s => { try { return JSON.parse(s); } catch { return null; } };
 const base = p => String(p).split(/[\\/]/).pop().toLowerCase();
 
-// 켜져 있는 세션. 파일 하나가 세션 하나다.
+// 켜져 있는 세션. 파일 하나가 세션 하나다. 바뀐 파일만 다시 읽는다.
+const read = new Map();
 export function live() {
   let names = []; try { names = fs.readdirSync(path.join(root, 'sessions')).filter(f => f.endsWith('.json')); } catch {}
-  return names.map(f => { let d; try { d = json(fs.readFileSync(path.join(root, 'sessions', f), 'utf8')); } catch {} return d?.pid ? { pid: d.pid, id: d.sessionId, name: d.name, cwd: d.cwd, busy: d.status === 'busy', since: d.statusUpdatedAt ?? d.startedAt, asked: d.promptedAt, app: d.entrypoint } : null; }).filter(Boolean);
+  const on = new Set(names); for (const f of read.keys()) if (!on.has(f)) read.delete(f);
+  return names.map(f => { let d; try { const p = path.join(root, 'sessions', f), at = fs.statSync(p).mtimeMs, was = read.get(f); if (was?.at === at) d = was.d; else read.set(f, { at, d: d = json(fs.readFileSync(p, 'utf8')) }); } catch {} return d?.pid ? { pid: d.pid, id: d.sessionId, name: d.name, cwd: d.cwd, busy: d.status === 'busy', since: d.statusUpdatedAt ?? d.startedAt, asked: d.promptedAt, app: d.entrypoint } : null; }).filter(Boolean);
 }
 
 // 오늘 바뀐 기록 파일. 하위 작업의 기록은 그 일을 시킨 세션에 합친다.

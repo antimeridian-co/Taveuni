@@ -24,12 +24,22 @@ export async function disks() {
   return (await run(['disks'])).filter(c => c[0] === 'V').map(([, at, name, total, free, model, kind, health, bin, num, room, out]) => ({ id: at.slice(0, 2), at, name: name || (out === '1' ? tr`이동식 디스크` : tr`디스크`), total: +total, free: +free, model, kind, health: health === '' ? '' : [tr`정상`, tr`주의`, tr`이상`][health] ?? '', bin: +bin, num: +num, room: +room }));
 }
 export const scan = (d, min, each) => { const job = run(['scan', d.id, String(min)], [], c => { each(c); return false; }), p = run.last; return { job, stop: () => p.kill() }; };
-export const sum = (list, days, self) => run(['sum', String(days), self ? '1' : '0'], list).then(o => new Map(o.map(([, p, size, n]) => [p, { size: +size, n: +n }])));
-export const wipe = (list, days, self, tell) => run(['wipe', String(days), self ? '1' : '0'], list, c => { if (c[0] === 'P') { tell?.(+c[2]); return false; } }).then(o => o.reduce((r, [, , size, n, kept]) => ({ size: r.size + +size, n: r.n + +n, kept: r.kept + +kept }), { size: 0, n: 0, kept: 0 }));
+// at: 마지막으로 쓰인 때. by: 지금 쓰고 있는 프로그램의 이름. part: 폴더째 고르지 않고 쓰지 않는 파일만 센다.
+const names = s => (s ? s.split('|').map(n => (n ? `${n}.exe` : tr`다른 프로그램`)) : []);
+export const sum = (list, days, self, part) => run(['sum', String(days), self ? '1' : '0', part ? '1' : '0'], list).then(o => new Map(o.map(([, p, size, n, at, by]) => [p, { size: +size, n: +n, at: +at, by: names(by) }])));
+// 그 폴더에서 일하고 있는 프로그램
+export const using = list => run(['using'], list).then(o => new Map(o.map(([, p, by]) => [p, names(by)])));
+// tell: 지금까지 지운 크기. done: 하나를 마칠 때. hold: 그만두게 하는 함수를 넘긴다. 그만두면 그때까지 지운 것만 센다.
+export function wipe(list, days, self, { tell, done, hold } = {}, part) {
+  let base = 0, now = 0; const job = run(['wipe', String(days), self ? '1' : '0', part ? '1' : '0'], list, c => { if (c[0] === 'P') { now = +c[2]; tell?.(base + now); return false; } if (c[0] === 'Z') { base += +c[2]; now = 0; done?.(c[1], +c[2]); } }), p = run.last; hold?.(() => p.kill());
+  return job.then(o => o.reduce((r, [, , size, n, kept]) => ({ size: r.size + +size, n: r.n + +n, kept: r.kept + +kept }), { size: now, n: 0, kept: 0 }));
+}
 const pairs = o => o.map(([ok, a, b]) => ({ ok: ok === 'ok', at: a, more: word(b ?? '') }));
 export const trash = list => run(['trash'], list).then(pairs);
 export const restore = list => run(['restore'], list).then(pairs);
-export const inBin = d => run(['bin'], [d.at]).then(o => o.map(([, from, size, at]) => ({ from, size: +size, at: +at })));
+export const inBin = d => run(['bin'], [d.at]).then(o => o.map(([, from, size, at, mark = '']) => ({ from, size: +size, at: +at, mark })));
+// 휴지통에서 고른 것만 지운다. 내용($R)을 먼저 지우고, 다 지워졌을 때만 이름표($I)를 지운다.
+export function purge(mark) { const n = path.basename(mark); if (!/^\$I[^\\/]+$/.test(n) || !/[\\/]\$Recycle\.Bin[\\/]S-[\d-]+$/i.test(path.dirname(mark))) return false; const body = path.join(path.dirname(mark), `$R${n.slice(2)}`); try { fs.rmSync(body, { recursive: true, force: true, maxRetries: 2 }); if (fs.existsSync(body)) return false; fs.rmSync(mark, { force: true }); return true; } catch { return false; } }
 export const empty = d => run(['empty'], [d.at]).then(o => o[0]?.[0] === 'ok');
 
 const who = l => l.map(p => `${p.pid} ${p.born}`);
@@ -103,14 +113,14 @@ export const keep = () => [path.dirname(H), H, ...['Desktop', 'Documents', 'Down
 export const same = p => path.resolve(p).toLowerCase();
 
 // ---- 정리할 것. 지워도 프로그램이 다시 만들거나 다시 내려받는 것만 고른다.
-// on: 처음부터 골라 둔다. days: 그보다 오래 손대지 않은 파일만. busy: 켜져 있으면 건너뛸 프로그램.
+// on: 처음부터 골라 둔다. days: 그보다 오래 손대지 않은 파일만. busy: 켜져 있으면 건너뛸 프로그램. part: 쓰지 않는 파일만 골라 지운다.
 const CACHES = ['Cache', 'Code Cache', 'GPUCache', 'DawnGraphiteCache', 'DawnWebGPUCache', 'DawnCache'];
 const BROWSERS = [['Chrome', 'Google\\Chrome', 'chrome.exe'], ['Edge', 'Microsoft\\Edge', 'msedge.exe'], ['Brave', 'BraveSoftware\\Brave-Browser', 'brave.exe'], ['Whale', 'Naver\\Naver Whale', 'whale.exe'], ['Vivaldi', 'Vivaldi', 'vivaldi.exe']];
 export function junk() {
   const at = (...p) => p.filter(has), out = [
-    { id: 'gpu', name: tr`그래픽 셰이더 캐시`, note: tr`게임과 3D 프로그램의 첫 실행이 잠깐 느려질 수 있습니다.`, on: true, at: at(`${L}\\NVIDIA\\DXCache`, `${L}\\NVIDIA\\GLCache`, `${H}\\AppData\\LocalLow\\NVIDIA\\PerDriverVersion\\DXCache`, `${L}\\D3DSCache`, `${L}\\AMD\\DxCache`, `${L}\\AMD\\DxcCache`, `${L}\\AMD\\VkCache`, `${L}\\Intel\\ShaderCache`) },
+    { id: 'gpu', name: tr`그래픽 셰이더 캐시`, note: tr`게임과 3D 프로그램의 첫 실행이 잠깐 느려질 수 있습니다.`, on: true, part: true, at: at(`${L}\\NVIDIA\\DXCache`, `${L}\\NVIDIA\\GLCache`, `${H}\\AppData\\LocalLow\\NVIDIA\\PerDriverVersion\\DXCache`, `${L}\\D3DSCache`, `${L}\\AMD\\DxCache`, `${L}\\AMD\\DxcCache`, `${L}\\AMD\\VkCache`, `${L}\\Intel\\ShaderCache`) },
     { id: 'pip', name: tr`Python 패키지 캐시`, note: tr`필요할 때 다시 내려받습니다.`, on: true, at: at(`${L}\\pip\\Cache`, `${L}\\pypoetry\\Cache`) },
-    { id: 'uv', name: tr`uv 패키지 캐시`, note: tr`필요할 때 다시 내려받습니다. 프로젝트가 쓰는 파일은 남아 실제로 비는 용량은 더 적을 수 있습니다.`, on: true, at: at(`${L}\\uv\\cache`) },
+    { id: 'uv', name: tr`uv 패키지 캐시`, note: tr`필요할 때 다시 내려받습니다. 코드 폴더에서 사용하는 파일은 남으므로 실제로 확보되는 용량은 더 적을 수 있습니다.`, on: true, at: at(`${L}\\uv\\cache`) },
     { id: 'npm', name: tr`Node 패키지 캐시`, note: tr`필요할 때 다시 내려받습니다.`, on: true, at: at(`${L}\\npm-cache\\_cacache`, `${L}\\npm-cache\\_logs`, `${L}\\Yarn\\Cache`, `${L}\\pnpm-cache`, `${H}\\.bun\\install\\cache`) },
     { id: 'build', name: tr`그 밖의 개발 캐시`, note: tr`Gradle, NuGet, Go, Cargo. 다음 빌드 때 다시 내려받습니다.`, at: at(`${H}\\.gradle\\caches`, `${L}\\NuGet\\v3-cache`, `${L}\\go-build`, `${H}\\.cargo\\registry\\cache`) },
     { id: 'temp', name: tr`임시 파일`, note: tr`일주일 넘게 바뀌지 않은 파일만 지웁니다.`, on: true, days: 7, self: true, at: ls(os.tmpdir()).filter(f => !/^claude/i.test(f.name)).map(f => path.join(os.tmpdir(), f.name)) },

@@ -4,7 +4,7 @@ import { place, lang } from './lang.js';
 export function josa(word, pair) {
   if (lang !== 'ko') return word;
   const [has, none] = pair.split('/'), c = word.at(-1) ?? '', n = c.charCodeAt(0);
-  const batchim = n >= 0xac00 && n <= 0xd7a3 ? (n - 0xac00) % 28 > 0 : /[lmnr013678]/i.test(c);
+  const batchim = n >= 0xac00 && n <= 0xd7a3 ? (n - 0xac00) % 28 > 0 : /([lmn013678]|(^|[^a-z])r)$/i.test(word); // r은 혼자일 때만 '알'로 읽는다. Router는 '라우터를'이다.
   return word + (batchim ? has : none);
 }
 

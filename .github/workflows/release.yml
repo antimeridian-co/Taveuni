@@ -2,6 +2,7 @@
 # Mac files are signed and notarized when these repository secrets exist:
 #   APPLE_CERTIFICATE (Developer ID Application .p12, base64), APPLE_CERTIFICATE_PASSWORD,
 #   APPLE_KEY (App Store Connect API key .p8, base64), APPLE_KEY_ID, APPLE_ISSUER
+# One-click calendar sign-in is included when CAL_IDS (the text of cal/ids.json) exists.
 name: release
 on:
   push:
@@ -45,6 +46,9 @@ jobs:
           security list-keychain -d user -s "$chain"
           id=$(security find-identity -v -p codesigning "$chain" | sed -n 's/.*"\(Developer ID Application.*\)".*/\1/p' | head -1)
           { echo "APPLE_SIGN=$id"; echo "APPLE_KEY=$RUNNER_TEMP/key.p8"; echo "APPLE_KEY_ID=$KEY_ID"; echo "APPLE_ISSUER=$ISSUER"; } >> "$GITHUB_ENV"
+      - name: Add the calendar sign-in ids
+        run: node build/ids.mjs
+        env: { CAL_IDS: '${{ secrets.CAL_IDS }}' }
       - run: node build/pack.mjs ${{ matrix.target }}
       - run: node build/try.mjs ${{ matrix.target }}
       - uses: actions/upload-artifact@v4

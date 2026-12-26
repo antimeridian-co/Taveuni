@@ -1,6 +1,7 @@
 # chats, settings, keys
 data/
 rooms/
+cal/ids.json
 
 node_modules/
 out/

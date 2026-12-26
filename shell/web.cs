@@ -42,7 +42,7 @@ public interface IWeb {
   void get_Settings(out ISet s); void get_Source([MarshalAs(UnmanagedType.LPWStr)] out string u); void Navigate([MarshalAs(UnmanagedType.LPWStr)] string u); void NavigateToString([MarshalAs(UnmanagedType.LPWStr)] string h);
   void add_Starting(IntPtr h, out long t); void remove_Starting(long t); void add_Loading(IntPtr h, out long t); void remove_Loading(long t); void add_Source(IntPtr h, out long t); void remove_Source(long t); void add_History(IntPtr h, out long t); void remove_History(long t);
   void add_Arrived(IArrived h, out long t); void remove_Arrived(long t); void add_FrameStarting(IntPtr h, out long t); void remove_FrameStarting(long t); void add_FrameDone(IntPtr h, out long t); void remove_FrameDone(long t); void add_Dialog(IntPtr h, out long t); void remove_Dialog(long t);
-  void add_Permission(IntPtr h, out long t); void remove_Permission(long t); void add_Failed(IFailed h, out long t); void remove_Failed(long t);
+  void add_Permission(IPermit h, out long t); void remove_Permission(long t); void add_Failed(IFailed h, out long t); void remove_Failed(long t);
   void AddScript([MarshalAs(UnmanagedType.LPWStr)] string s, IntPtr done); void RemoveScript([MarshalAs(UnmanagedType.LPWStr)] string id); void ExecuteScript([MarshalAs(UnmanagedType.LPWStr)] string s, IntPtr done); void Capture(int format, [MarshalAs(UnmanagedType.Interface)] System.Runtime.InteropServices.ComTypes.IStream to, IntPtr done); void Reload();
   void PostJson([MarshalAs(UnmanagedType.LPWStr)] string s); void PostText([MarshalAs(UnmanagedType.LPWStr)] string s); void add_Heard(IHeard h, out long t); void remove_Heard(long t); void DevTools(IntPtr a, IntPtr b, IntPtr c); void get_Pid(out uint id);
   void get_CanGoBack(out int v); void get_CanGoForward(out int v); void GoBack(); void GoForward(); void DevEvents(IntPtr a, out IntPtr b); void Stop(); void add_NewWindow(INewWin h, out long t); void remove_NewWindow(long t);
@@ -53,12 +53,16 @@ public interface ISet {
 }
 [ComImport, Guid("0f99a40c-e962-4207-9e92-e3d542eff849"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 public interface IHeardArgs { void get_Source([MarshalAs(UnmanagedType.LPWStr)] out string s); void get_Json([MarshalAs(UnmanagedType.LPWStr)] out string s); [PreserveSig] int Text([MarshalAs(UnmanagedType.LPWStr)] out string s); }
+[ComImport, Guid("973ae2ef-ff18-4894-8fb2-3c758f046810"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+public interface IPermitArgs { void get_Uri([MarshalAs(UnmanagedType.LPWStr)] out string u); void get_Kind(out int k); void get_ByUser(out int v); void get_State(out int s); void put_State(int s); }
+[ComImport, Guid("15e1c6a3-c72a-4df3-91d7-d097fbec6bfd"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+public interface IPermit { [PreserveSig] int Invoke(IWeb w, IPermitArgs a); }
 [ComImport, Guid("34acb11c-fc37-4418-9132-f9c21d1eafb9"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 public interface INewWinArgs { void get_Uri([MarshalAs(UnmanagedType.LPWStr)] out string u); void put_New(IntPtr w); void get_New(out IntPtr w); void put_Handled(int v); void get_Handled(out int v); void get_ByUser(out int v); }
 
 // 웹 화면 한 장. 붙인 창의 크기를 따라간다.
 [ComVisible(true)]
-public class Web : IMadeHost, IHeard, INewWin, IArrived, IFailed {
+public class Web : IMadeHost, IHeard, INewWin, IArrived, IFailed, IPermit {
   [UnmanagedFunctionPointer(CallingConvention.StdCall)] delegate int Make([MarshalAs(UnmanagedType.Bool)] bool installed, int kind, [MarshalAs(UnmanagedType.LPWStr)] string data, IntPtr options, IMadeEnv done);
   [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern IntPtr LoadLibraryExW(string p, IntPtr z, uint f);
   [DllImport("kernel32.dll", CharSet = CharSet.Ansi)] static extern IntPtr GetProcAddress(IntPtr h, string n);
@@ -100,13 +104,15 @@ public class Web : IMadeHost, IHeard, INewWin, IArrived, IFailed {
     if (closed) { if (h != null) h.Close(); return 0; } if (hr < 0 || h == null) { Fail(); return 0; }
     host = h; long t; host.get_Web(out Page); ISet s; Page.get_Settings(out s); s.StatusBar(0); s.DevTools(0); s.ZoomKeys(0); s.ErrorPage(0); s.HostObjects(0);
     try { ((IHost2)host).put_Back(clear ? new Paint() : new Paint { A = 255, R = 0xef, G = 0xef, B = 0xf3 }); } catch { }
-    Page.add_Heard(this, out t); Page.add_NewWindow(this, out t); Page.add_Arrived(this, out t); Page.add_Failed(this, out t);
+    Page.add_Heard(this, out t); Page.add_NewWindow(this, out t); Page.add_Arrived(this, out t); Page.add_Failed(this, out t); try { Page.add_Permission(this, out t); } catch { }
     host.put_IsVisible(shown ? 1 : 0); Fit(); Page.Navigate(url); return 0;
   }
   public int Invoke(IWeb w, IHeardArgs a) { string s, u; a.get_Source(out u); if (u != null && u.StartsWith(Root(url)) && a.Text(out s) >= 0 && s != null && Said != null) Said(s); return 0; }
   static string Root(string u) { return new Uri(u).GetLeftPart(UriPartial.Authority) + "/"; }
   // 바깥 주소는 쓰는 브라우저로 연다
   public int Invoke(IWeb w, INewWinArgs a) { string u; a.get_Uri(out u); a.put_Handled(1); if (u != null && (u.StartsWith("http://") || u.StartsWith("https://") || u.StartsWith("mailto:"))) try { System.Diagnostics.Process.Start(u); } catch { } return 0; }
+  // 이 앱의 화면이 단추를 눌러 부탁한 마이크만 허락하고, 나머지는 모두 거절한다
+  int IPermit.Invoke(IWeb w, IPermitArgs a) { string u; int kind; a.get_Uri(out u); a.get_Kind(out kind); a.put_State(kind == 1 && u != null && u.StartsWith(Root(url)) ? 1 : 2); return 0; }
   int IArrived.Invoke(IWeb w, object a) { if (Came != null) Came(); return 0; }
   int IFailed.Invoke(IWeb w, object a) { on.BeginInvoke((Action)(() => { if (!closed) try { Page.Reload(); } catch { Fail(); } })); return 0; }
   public void Fit() { if (host == null || closed) return; var r = on.ClientRectangle; if (r.Width > 0 && r.Height > 0) host.put_Bounds(new Box { L = Edge.Left, T = Edge.Top, R = r.Width - Edge.Right, B = r.Height - Edge.Bottom }); }

@@ -41,14 +41,14 @@ export function make(def) {
         return can.includes('embedding') ? null : { value: m.name, name: m.name.replace(/:latest$/, ''), efforts: [], hands: can.includes('tools'), eyes: can.includes('vision'), thinks: can.includes('thinking'), room: Math.min(most || 16384, 16384) };
       })).then(l => l.filter(Boolean));
     }
-    const l = await get(`${at}/models`, key, local ? 4000 : 15_000);
-    if (l.models?.[0]?.slug) return l.models.filter(m => m.visibility === 'list').map((m, n) => ({ value: m.slug, name: m.display_name ?? m.slug, older: n > 7, efforts: def.efforts?.({ id: m.slug }) ?? [], hands: true, eyes: true, room: m.context_window ?? 0 })); // 요금제로 쓸 때의 목록
+    const l = await get(`${at}/models`, key, local ? 4000 : 15_000), kin = new Set(), old = id => { const k = id.toLowerCase().replace(/[\d.]+/g, '').replace(/[\s_-]+/g, '-'); return !local && (kin.has(k) || !kin.add(k)); }; // 이름에서 숫자를 뺀 것이 같으면 한 계열이고, 앞에 있는 것이 새 모델이다
+    if (l.models?.[0]?.slug) return l.models.filter(m => m.visibility === 'list').map((m, n) => ({ value: m.slug, name: m.display_name ?? m.slug, older: n > 7 || old(m.display_name ?? m.slug), efforts: def.efforts?.({ id: m.slug }) ?? [], hands: true, eyes: true, room: m.context_window ?? 0 })); // 요금제로 쓸 때의 목록
     const all = (Array.isArray(l) ? l : l.data ?? []).filter(m => m?.id);
     const ids = new Set(all.map(m => m.id));
     return all.filter(m => !/embed|whisper|tts|speech|audio|transcri|realtime|moderation|image|imagen|veo|sora|dall|guard|rerank|ocr|babbage|davinci|instruct-\d|live/i.test(m.id) && (def.only?.(m) ?? true))
       .filter(m => !/-\d{4}-\d{2}-\d{2}$/.test(m.id) || !ids.has(m.id.slice(0, -11)))
       .sort((a, b) => (b.created ?? 0) - (a.created ?? 0) || b.id.localeCompare(a.id, 'en', { numeric: true }))
-      .map((m, n) => ({ value: m.id, name: m.name ?? m.id.replace(/^models\//, ''), older: n > 7, efforts: def.efforts?.(m) ?? [], hands: true, eyes: true, room: m.context_length ?? m.max_context_length ?? 0 }));
+      .map((m, n) => ({ value: m.id, name: m.name ?? m.id.replace(/^models\//, ''), older: n > 7 || old(m.id), efforts: def.efforts?.(m) ?? [], hands: true, eyes: true, room: m.context_length ?? m.max_context_length ?? 0 }));
   }
 
   // off: 연결 전. key: 키로. local: 이 컴퓨터에서 돌아가는 것.
@@ -68,7 +68,7 @@ export function make(def) {
     if (!at) return url ? tr`이 주소로는 연결할 수 없습니다. https 주소이거나 이 컴퓨터, 집 안의 주소여야 합니다.` : tr`주소를 입력하세요.`;
     let l, to = at;
     try { try { l = await list(at, key); } catch (e) { if (!url || kind !== 'chat' || !/HTTP 404/.test(e.message) || /\/v1$/.test(at)) throw e; l = await list(to = `${at}/v1`, key); } } catch (e) { return why(e, url ? new URL(at).host : def.title) ?? tr`연결하지 못했습니다. (${String(e.message).slice(0, 120)})`; }
-    if (!l.length) return local ? tr`${def.title}에 받아 둔 모델이 없습니다.` : tr`쓸 수 있는 모델이 없습니다.`;
+    if (!l.length) return local ? tr`${def.title}에 내려받은 모델이 없습니다.` : tr`쓸 수 있는 모델이 없습니다.`;
     if (plan()) def.plan.leave();
     save({ links: { ...setup.links, [id]: { ...(key && { key }), ...((url || to !== def.base) && { url: to }), ...(def.custom && { name: String(name ?? '').replace(/[<>&"'`\\]/g, '').trim().slice(0, 30) || new URL(at).host }) } } });
     Object.assign(now, { models: l, at: Date.now(), down: '' });
@@ -89,13 +89,16 @@ export function make(def) {
   // 이 컴퓨터에서 돌아가고 있는지
   const here = () => (local ? get(kind === 'ollama' ? `${def.base}/api/tags` : `${def.base}/models`, '', 700).then(() => true, () => false) : Promise.resolve(false));
 
+  // 남은 돈과 쓴 돈. 알려 주는 곳에서만 묻는다.
+  const left = async () => (gate() === 'plan' ? def.plan?.left?.() ?? null : def.left && gate() === 'key' ? def.left.read(await get(`${base()}${def.left.at}`, link().key, 8000)) : null);
+
   function why(e, name = title()) {
     const s = String(e?.cause?.code ?? '') + ' ' + String(e?.message ?? e);
     if (plan()) { const no = def.plan.why(s); if (no) return no; }
     if (/HTTP 402|insufficient|credit|balance|exceeded your current quota|billing/i.test(s)) return tr`API 잔액이 부족합니다.`;
     if (/HTTP 401|HTTP 403|api.?key|unauthori[sz]ed/i.test(s)) return tr`API 키가 맞지 않습니다. 설정에서 다시 연결하세요.`;
     if (/ECONNREFUSED|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|fetch failed|TimeoutError|aborted due to timeout/i.test(s)) return local || def.custom ? tr`${name}에 연결되지 않습니다. 켜져 있는지 확인하세요.` : tr`인터넷 연결을 확인하세요.`;
-    if (/context|too long|too large|maximum.{0,20}token/i.test(s)) return tr`대화가 길어 이 모델이 받지 못했습니다. 대화를 요약하거나 다른 모델을 선택하세요.`;
+    if (/context|too long|too large|maximum.{0,20}token/i.test(s)) return tr`대화가 너무 길어 이 모델로는 답할 수 없습니다. 대화를 요약하거나 다른 모델을 선택하세요.`;
     if (/does not support tools|tool use/i.test(s)) return tr`이 모델은 파일을 다루지 못합니다. 다른 모델을 선택하세요.`;
     if (/HTTP 404|model.{0,40}(not found|not exist)/i.test(s)) return tr`이 모델은 지금 쓸 수 없습니다. 다른 모델을 선택하세요.`;
     return null;
@@ -148,8 +151,8 @@ export function make(def) {
         if (stop.signal.aborted || step.signal.aborted || tries++ > 1 || !(e.status >= 500 || /ECONNRESET|terminated|socket/i.test(`${e.message} ${e.cause?.code}`))) throw e;
         await new Promise(r => setTimeout(r, 1500 * tries));
       } finally { talking = false; }
-      if (!end) throw new Error(tr`답이 끊겼습니다.`);
-      if (end.used) used = end.used;
+      if (!end) throw new Error(tr`답변이 중간에 끊겼습니다.`);
+      if (end.used) { used = end.used; on({ t: 'used', tokens: end.used }); }
       return end;
     }
     async function shrink() {
@@ -196,9 +199,9 @@ export function make(def) {
       stop() { if (busy) stop.abort(); },
       async set(m) { if (m.model) model = m.model; if (m.effort) effort = m.effort; },
       compact() { if (!busy) run('compact'); },
-      async info() { const room = model1(model)?.room; return { five: null, week: null, memory: room && used ? Math.min(100, Math.round(used / room * 100)) : null }; },
+      async info() { const room = model1(model)?.room; return { memory: room && used ? Math.min(100, Math.round(used / room * 100)) : null }; },
       close() { ended = true; if (busy) stop.abort(); },
     };
   }
-  return { get title() { return title(); }, get url() { return local || def.custom ? link()?.url ?? def.base ?? '' : ''; }, maker: def.maker, keys: def.keys, local: !!local, custom: !!def.custom, web: !!def.web, needs: def.key !== false, plan: () => (def.plan || def.sign) && { by: def.title, usage: (def.plan ?? def.sign).usage }, gate, look, connect, join, disconnect, here, why: e => why(e), write, open, pick, state: () => ({ models: now.models, why: gate() === 'off' ? tr`${title()} 연결이 필요합니다.` : now.models.length ? '' : now.down || tr`연결 중입니다.` }) };
+  return { left, get title() { return title(); }, get url() { return local || def.custom ? link()?.url ?? def.base ?? '' : ''; }, maker: def.maker, keys: def.keys, local: !!local, custom: !!def.custom, web: !!def.web, needs: def.key !== false, plan: () => (def.plan || def.sign) && { by: def.title, usage: (def.plan ?? def.sign).usage }, gate, look, connect, join, disconnect, here, why: e => why(e), write, open, pick, state: () => ({ models: now.models, why: gate() === 'off' ? tr`${title()} 연결이 필요합니다.` : now.models.length ? '' : now.down || tr`연결 중입니다.` }) };
 }

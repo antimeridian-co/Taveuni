@@ -13,7 +13,7 @@ import { places, holiday, days } from './places.js';
 
 const MIN = 6e4, COLORS = ['#3b6fd4', '#2f8a5b', '#b4552d', '#8a5cc2', '#b3436f', '#4b7f8c', '#8a7420', '#5b5d6b'];
 const SELF = 'me', id8 = () => randomUUID().replace(/-/g, ''), short = s => createHash('sha1').update(s).digest('hex').slice(0, 12);
-export const why = e => (e?.status === -1 ? tr`동기화 폴더를 찾지 못했습니다.` : e?.status === 401 || e?.status === 403 ? tr`아이디나 앱 암호가 맞지 않습니다.` : e?.status === 404 || e?.status === 0 ? tr`이 주소에서 캘린더를 찾지 못했습니다.` : e?.status === 429 || e?.status >= 500 ? tr`서비스가 지금 응답하지 않습니다. 잠시 뒤 다시 맞춥니다.` : e?.status ? tr`서비스가 거절했습니다. (${e.status})` : tr`인터넷 연결을 확인하세요.`);
+export const why = (e, log) => (e?.status === -2 ? tr`캘린더 권한을 모두 허용해야 연결됩니다.` : log && e?.status === 401 ? tr`로그인이 만료되었습니다.` : log && e?.status === 403 ? tr`캘린더 서비스가 요청을 거부했습니다. (${e.status})` : e?.status === -1 ? tr`동기화 폴더를 찾지 못했습니다.` : e?.status === 401 || e?.status === 403 ? tr`아이디나 앱 암호가 맞지 않습니다.` : e?.status === 404 || e?.status === 0 ? tr`이 주소에서 캘린더를 찾지 못했습니다.` : e?.status === 429 || e?.status >= 500 ? tr`캘린더 서비스가 응답하지 않습니다. 잠시 뒤 다시 동기화합니다.` : e?.status ? tr`캘린더 서비스가 요청을 거부했습니다. (${e.status})` : tr`인터넷 연결을 확인하세요.`);
 const drive = a => (a?.kind === 'dav' ? dav : a?.kind === 'folder' ? folder : clouds[a?.kind]);
 const redo = (text, edits) => { let cal = I.parse(text); for (const e of edits ?? []) { if (e.do === 'text') { cal = I.parse(e.text); continue; } if (e.do === 'skip') I.skip(cal, e.uid, e.key); else if (e.do === 'single') I.single(cal, e.uid, e.key, e.m); else { const c = I.main(cal, e.uid), was = c && I.read(c); if (c) { I.change(c, e.m); I.slide(cal, e.uid, was, I.read(c)); } } } return I.write(I.zoned(cal)); };
 
@@ -40,27 +40,25 @@ export class Cal {
   // 화면에 보낼 것. 암호와 받아 볼 주소는 보내지 않는다.
   view() {
     const wait = id => this.S.cals.filter(c => c.acc === id).reduce((n, c) => n + Object.values(this.items[c.id] ?? {}).filter(i => i.edits?.length || i.fresh || i.gone).length, 0);
-    return { accs: this.S.acc.map(a => ({ id: a.id, place: a.place, name: a.name, user: a.user ?? '', dir: a.dir ?? '', busy: !!this.state[a.id]?.busy, at: a.at ?? 0, why: this.state[a.id]?.why ?? '', wait: wait(a.id) })), cals: this.S.cals.map(({ id, acc, name, color, ro, event, todo, on }) => ({ id, acc, name, color, ro: !!ro, event: !!event, todo: !!todo, on: on !== false })), to: this.S.to, places: places.map(p => ({ ...p, how: p.how.filter(h => !clouds[h] || can(h)) })), days: Object.keys(days), here: I.HERE, mine: Object.keys(this.items[SELF] ?? {}).length };
+    return { accs: this.S.acc.map(a => ({ id: a.id, place: a.place, name: a.name, user: a.user ?? '', dir: a.dir ?? '', busy: !!this.state[a.id]?.busy, at: a.at ?? 0, why: this.state[a.id]?.why ?? '', again: this.state[a.id]?.out ? a.kind : '', wait: wait(a.id) })), cals: this.S.cals.map(({ id, acc, name, color, ro, event, todo, on }) => ({ id, acc, name, color, ro: !!ro, event: !!event, todo: !!todo, on: on !== false })), to: this.S.to, places: places.map(p => ({ ...p, how: p.how.filter(h => !clouds[h] || can(h)) })), days: Object.keys(days), here: I.HERE, mine: Object.keys(this.items[SELF] ?? {}).length };
   }
 
   // ---- 읽기
   tree(it) { let t = this.parsed.get(it); if (!t || t.text !== it.text) this.parsed.set(it, (t = { text: it.text, cal: I.parse(it.text) })); return t.cal; }
-  each(from, to, cals = this.S.cals.filter(c => c.on !== false)) {
+  // want: 펼치기 전에 거른다. 메모나 할 일만 볼 때 반복 일정을 모두 펼치면 오래 걸린다.
+  rows(c, href, it, from, to, want) { let l; try { l = I.spread(this.tree(it), from, to, want); } catch { return []; } return l.map(e => ({ id: JSON.stringify([c.id, href, e.uid, e.key]), cal: c.id, kind: e.kind, title: e.title, note: e.note, place: e.place, at: e.at, end: e.end, all: !!e.all, day: e.day, last: e.last, done: e.done, loose: e.loose, rule: e.rule || (it.series ? '1' : ''), key: e.key, bell: e.bell, color: e.color, made: e.made })); }
+  each(from, to, cals = this.S.cals.filter(c => c.on !== false), want) {
     const out = [];
-    for (const c of cals) for (const [href, it] of Object.entries(this.items[c.id] ?? {})) {
-      if (it.gone) continue;
-      let l; try { l = I.spread(this.tree(it), from, to); } catch { continue; }
-      for (const e of l) out.push({ id: JSON.stringify([c.id, href, e.uid, e.key]), cal: c.id, kind: e.kind, title: e.title, note: e.note, place: e.place, at: e.at, end: e.end, all: !!e.all, day: e.day, last: e.last, done: e.done, loose: e.loose, rule: e.rule || (it.series ? '1' : ''), key: e.key, bell: e.bell, color: e.color, made: e.made });
-    }
+    for (const c of cals) for (const [href, it] of Object.entries(this.items[c.id] ?? {})) if (!it.gone) for (const e of this.rows(c, href, it, from, to, want)) out.push(e);
     return out;
   }
   range(from, to) { return this.each(from, to).filter(e => e.at !== null && !e.loose).sort((a, b) => a.day.localeCompare(b.day) || b.all - a.all || a.at - b.at || a.title.localeCompare(b.title)); }
   // 메모, 그리고 날짜를 정하지 않은 할 일
-  loose() { return this.each(-8e15, 8e15).filter(e => e.loose || (e.kind === 'memo' && !e.rule)).sort((a, b) => a.done - b.done || b.made - a.made).slice(0, 300); }
+  loose() { return this.each(-8e15, 8e15, undefined, e => e.loose || (e.kind === 'memo' && !e.rule)).sort((a, b) => a.done - b.done || b.made - a.made).slice(0, 300); }
   // 할 일. 날짜가 없는 것과 앞뒤 날짜의 것을 함께 준다. 되풀이하는 것은 아직 하지 않은 첫 번째만 준다.
   todos() {
     const now = Date.now(), got = new Set();
-    return this.each(now - 90 * 864e5, now + 366 * 864e5).filter(e => e.kind === 'todo' && (!e.done || e.loose || e.at > now - 864e5)).sort((a, b) => a.done - b.done || (a.loose ? 9e15 : a.at) - (b.loose ? 9e15 : b.at) || a.made - b.made)
+    return this.each(now - 90 * 864e5, now + 366 * 864e5, undefined, e => e.kind === 'todo').filter(e => e.kind === 'todo' && (!e.done || e.loose || e.at > now - 864e5)).sort((a, b) => a.done - b.done || (a.loose ? 9e15 : a.at) - (b.loose ? 9e15 : b.at) || a.made - b.made)
       .filter(e => { if (!e.rule) return true; const k = `${e.cal}|${JSON.parse(e.id)[1]}`; if (got.has(k)) return false; got.add(k); return true; }).slice(0, 500);
   }
   find(id) { try { const [c, href, uid, key] = JSON.parse(id), it = this.items[c]?.[href]; return it && !it.gone && this.cal(c) ? { c: this.cal(c), href, uid, key, it } : null; } catch { return null; } }
@@ -69,17 +67,17 @@ export class Cal {
   spot(kind, want) { const ok = c => c && !c.ro && (c.event || (kind === 'todo' && c.todo)); const c = this.cal(want ?? this.S.to[kind]); return ok(c) ? c : this.cal(SELF); }
   add(m) {
     const kind = ['event', 'todo', 'memo'].includes(m.kind) ? m.kind : 'event', title = String(m.title ?? '').trim().slice(0, 1000);
-    if (!title || (kind === 'event' && !m.start)) return { error: tr`제목과 날짜를 적으세요.` };
+    if (!title || (kind === 'event' && !m.start)) return { error: tr`제목과 날짜를 입력하세요.` };
     const c = this.spot(kind, m.cal), a = this.acc(c.acc), uid = id8(), cal = I.make({ ...tidy(m), kind, title }, { uid, todo: c.todo }), href = drive(a)?.where?.(c, uid) ?? uid;
     this.items[c.id][href] = { etag: '', text: I.write(cal), ...(a && { fresh: true }) };
     return this.did(c, { do: 'add', c: c.id, href });
   }
   change(id, m, scope) {
-    const f = this.find(id); if (!f) return { error: tr`이미 없어진 항목입니다.` };
-    if (f.c.ro) return { error: tr`읽기만 할 수 있는 캘린더입니다.` };
+    const f = this.find(id); if (!f) return { error: tr`이미 삭제된 항목입니다.` };
+    if (f.c.ro) return { error: tr`읽기 전용 캘린더입니다.` };
     const t = tidy(m), was = f.it.text;
     if (m.cal && m.cal !== f.c.id && this.cal(m.cal) && !this.cal(m.cal).ro) { // 다른 캘린더로 옮기기
-      const cur = this.each(-8e15, 8e15, [f.c]).find(e => e.id === id), e = I.read(I.main(this.tree(f.it), f.uid)), day = x => (x ? x.all ? I.date(x.w) : `${I.date(I.wall(I.at(x)))}T${new Date(I.wall(I.at(x))).toISOString().slice(11, 16)}` : undefined);
+      const at = +f.key || 0, near = f.key ? 400 * 864e5 : 8e15, cur = this.rows(f.c, f.href, f.it, at - near, at + near, e => e.uid === f.uid && (f.key || !e.rule)).find(e => e.id === id), e = I.read(I.main(this.tree(f.it), f.uid)), day = x => (x ? x.all ? I.date(x.w) : `${I.date(I.wall(I.at(x)))}T${new Date(I.wall(I.at(x))).toISOString().slice(11, 16)}` : undefined);
       const end = e.start && (e.start.all ? { ...e.start, w: e.start.w + Math.max(0, e.len - 864e5) } : { ...e.start, w: e.start.w + e.len });
       const n = this.add({ kind: e.kind, title: e.title, note: e.note, place: e.place, start: e.loose ? undefined : day(e.start), end: e.loose ? undefined : day(end), rule: e.rule, bell: e.bell, color: e.color, done: cur?.done, ...t, cal: m.cal }); if (n.error) return n; this.remove(id, 'all'); return n;
     }
@@ -90,8 +88,8 @@ export class Cal {
   }
   slide(f, t) { const e = I.read(I.main(this.tree(f.it), f.uid)), s = e.start, a = Date.parse(`${t.start.length > 10 ? t.start : `${t.start}T00:00`}Z`), b = t.end ? Date.parse(`${t.end.length > 10 ? t.end : `${t.end}T00:00`}Z`) : a, d = a - I.wall(+f.key), w = (s.all ? s.w : I.wall(I.at(s))) + d, f2 = x => new Date(x).toISOString().slice(0, t.start.length > 10 ? 16 : 10); return { ...t, start: f2(w), end: f2(w + b - a), rule: 'rule' in t ? t.rule : e.rule }; }
   remove(id, scope) {
-    const f = this.find(id); if (!f) return { error: tr`이미 없어진 항목입니다.` };
-    if (f.c.ro) return { error: tr`읽기만 할 수 있는 캘린더입니다.` };
+    const f = this.find(id); if (!f) return { error: tr`이미 삭제된 항목입니다.` };
+    if (f.c.ro) return { error: tr`읽기 전용 캘린더입니다.` };
     const was = f.it.text;
     if (f.key && scope === 'one' && !f.it.series) { const edit = { do: 'skip', uid: f.uid, key: f.key }; f.it.text = redo(was, [edit]); if (f.c.acc) f.it.edits = [...(f.it.edits ?? []), edit]; return this.did(f.c, { do: 'text', c: f.c.id, href: f.href, text: was }); }
     if (!f.c.acc || f.it.fresh) delete this.items[f.c.id][f.href]; else { f.it.gone = Date.now(); f.it.whole = scope !== 'one'; }
@@ -106,14 +104,18 @@ export class Cal {
   to(kind, id) { if (Object.hasOwn(this.S.to, kind) && this.cal(id) && !this.cal(id).ro) { this.S.to[kind] = id; this.keep(); this.tell(); } }
   show(id, m) { const c = this.cal(id); if (!c) return; if (typeof m.on === 'boolean') c.on = m.on; if (/^#[\da-f]{6}$/i.test(m.color ?? '')) { c.color = m.color; c.mine = true; } this.keep(); this.tell(); }
   // 이 컴퓨터에만 있는 것을 이어 둔 캘린더로 옮긴다.
-  move() { let n = 0; for (const e of this.each(-8e15, 8e15, [this.cal(SELF)]).filter((e, i, l) => l.findIndex(x => JSON.parse(x.id)[1] === JSON.parse(e.id)[1]) === i)) { const to = this.S.to[e.kind]; if (to !== SELF && !this.change(e.id, { cal: to }).error) n++; } return n; }
+  move() {
+    let n = 0;
+    for (const [href, it] of Object.entries(this.items[SELF])) { const e = I.read(I.main(this.tree(it))), to = this.S.to[e.kind]; if (!it.gone && !e.off && to !== SELF && !this.change(JSON.stringify([SELF, href, e.uid, '']), { cal: to }).error) n++; }
+    return n;
+  }
 
   // ---- 잇기
   async join({ place, how, url, user, pass, name, country }) {
     let a;
-    if (country) { const u = holiday(country); if (!u) return tr`없는 나라입니다.`; if (this.S.acc.some(x => x.url === u)) return ''; a = { kind: 'link', place: 'day', url: u, name: name || country }; }
+    if (country) { const u = holiday(country); if (!u) return tr`지원하지 않는 국가입니다.`; if (this.S.acc.some(x => x.url === u)) return ''; a = { kind: 'link', place: 'day', url: u, name: name || country }; }
     else if (how === 'link') { const u = link(url); if (!u) return tr`주소를 확인하세요.`; if (this.S.acc.some(x => x.url === u)) return tr`이미 있는 주소입니다.`; a = { kind: 'link', place, url: u, name }; }
-    else { const p = places.find(x => x.id === place), raw = p?.url ?? String(url ?? '').trim(); if (!raw || !user || !pass) return tr`빈칸을 모두 채우세요.`; const u = link(raw); if (!u) return tr`https로 시작하는 주소여야 합니다.`; a = { kind: 'dav', place, url: u, user: String(user).trim(), pass: String(pass).trim() }; }
+    else { const p = places.find(x => x.id === place), raw = p?.url ?? String(url ?? '').trim(); if (!raw || !user || !pass) return tr`빈칸을 모두 채우세요.`; const u = link(raw); if (!u) return tr`https로 시작하는 주소를 입력하세요.`; a = { kind: 'dav', place, url: u, user: String(user).trim(), pass: String(pass).trim() }; }
     return this.enter(a);
   }
   // 폴더로 맞춘다. 이 컴퓨터에만 있던 것도 함께 옮긴다.
@@ -134,7 +136,7 @@ export class Cal {
     this.keep(); this.tell(); return '';
   }
   login(kind, port) { return can(kind) ? begin(kind, port) : null; }
-  async logged(q) { let g; try { g = await finish(q); } catch (e) { return why(e); } if (!g) return tr`로그인을 마치지 못했습니다.`; return this.enter({ kind: g.kind, place: g.kind === 'google' ? 'google' : 'outlook', user: g.user, pass: g.pass, key: g.key, till: g.till }); }
+  async logged(q) { let g; try { g = await finish(q); } catch (e) { return why(e, true); } if (!g) return tr`로그인을 마치지 못했습니다.`; return this.enter({ kind: g.kind, place: g.kind === 'google' ? 'google' : 'outlook', user: g.user, pass: g.pass, key: g.key, till: g.till }); }
   leave(id) { const l = this.S.cals.filter(c => c.acc === id), was = this.acc(id); this.eyes.get(id)?.(); this.eyes.delete(id);
     if (was?.kind === 'folder') { for (const c of l) for (const it of Object.values(this.items[c.id])) if (!it.gone) this.items[SELF][id8()] = { etag: '', text: it.text }; this.keepItems(SELF); } // 폴더의 파일은 그대로 두고, 이 컴퓨터에도 남긴다
     this.S.acc = this.S.acc.filter(a => a.id !== id); this.S.cals = this.S.cals.filter(c => c.acc !== id); for (const c of l) { delete this.items[c.id]; fs.rmSync(this.at(c.id), { force: true }); } for (const k in this.S.to) if (!this.cal(this.S.to[k])) this.S.to[k] = SELF; this.keep(); this.tell(); }
@@ -145,7 +147,7 @@ export class Cal {
   one(a, first) { const L = this.line ??= new Map(), was = L.get(a.id); if (was?.next) return was.next; const run = () => { const p = this.meet(a, first).finally(() => { if (L.get(a.id) === me) L.delete(a.id); }), me = { p }; L.set(a.id, me); return p; }; return was ? (was.next = was.p.then(run, run)) : run(); }
   async meet(a, first) {
     if (!this.S.acc.includes(a)) return '';
-    const st = this.state[a.id] = { busy: true, why: this.state[a.id]?.why ?? '' }; this.tell(); let no = '';
+    const st = this.state[a.id] = { busy: true, why: this.state[a.id]?.why ?? '' }; this.tell(); let no = '', out = false;
     try {
       const d = drive(a);
       if (a.kind === 'link') await this.fetch(a);
@@ -164,8 +166,8 @@ export class Cal {
         }
       }
       a.at = Date.now();
-    } catch (e) { if (!(e instanceof dav.Refused) && !/fetch|abort|timeout/i.test(`${e?.name} ${e?.message}`)) console.error(e); no = a.kind === 'folder' && e?.status !== -1 ? tr`동기화 폴더에 저장하지 못했습니다. 잠시 뒤 다시 맞춥니다.` : why(e); }
-    this.state[a.id] = { busy: false, why: no }; this.keep(); this.tell();
+    } catch (e) { if (!(e instanceof dav.Refused) && !/fetch|abort|timeout/i.test(`${e?.name} ${e?.message}`)) console.error(e); no = a.kind === 'folder' && e?.status !== -1 ? tr`동기화 폴더에 저장하지 못했습니다. 잠시 뒤 다시 동기화합니다.` : why(e, !!clouds[a.kind]); out = !!clouds[a.kind] && e?.status === 401; }
+    this.state[a.id] = { busy: false, why: no, out }; this.keep(); this.tell();
     if (st.again && !no && !first) setTimeout(() => this.one(a), 500); return no;
   }
   // 받아 보기만 하는 주소

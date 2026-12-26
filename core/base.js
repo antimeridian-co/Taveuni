@@ -37,8 +37,8 @@ export class Base {
   }
   undo(id) {
     const u = this.back.get(id);
-    if (!u) return tr`되돌릴 내용이 없습니다.`;
-    if (hash(this.read(u.name)) !== u.after) return tr`문서가 변경되어 되돌리지 않았습니다.`;
+    if (!u) return tr`되돌릴 변경이 없습니다.`;
+    if (hash(this.read(u.name)) !== u.after) return tr`문서가 그사이 변경되어 되돌리지 못했습니다.`;
     fs.writeFileSync(path.join(this.folder, u.name), u.before ?? '');
     this.back.delete(id);
     this.changed();

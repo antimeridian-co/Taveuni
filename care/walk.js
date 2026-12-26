@@ -28,15 +28,17 @@ export function weigh(top, min, skip, seen, out) {
 }
 
 // 비우기. 폴더를 받으면 속을 비우고, self이면 그 폴더까지 지운다. dry이면 세기만 한다.
+// 오래된 것만 지울 때, 안에 최근 것이 하나라도 있으면 폴더째 남긴다. last는 마지막으로 쓰인 때다.
 export function sweep(top, days, self, dry, tell) {
-  const before = days ? Date.now() - days * 86400_000 : 0; let size = 0, n = 0, kept = 0;
-  const one = (p, s) => { if (before && Math.max(s.mtimeMs, s.birthtimeMs) > before) { kept++; return false; } if (!dry) try { fs.unlinkSync(p); } catch { kept++; return false; } size += room(s); if (++n % 200 === 0) tell?.(size); return true; };
+  const before = days ? Date.now() - days * 86400_000 : 0; let size = 0, n = 0, kept = 0, last = 0;
+  const fresh = dir => { let l; try { l = ls(dir); } catch { return true; } return l.some(e => { const p = path.join(dir, e.name); let s; try { s = fs.lstatSync(p); } catch { return false; } return Math.max(s.mtimeMs, s.birthtimeMs) > before || (e.isDirectory() && fresh(p)); }); };
+  const one = (p, s) => { last = Math.max(last, s.mtimeMs, s.birthtimeMs); if (before && Math.max(s.mtimeMs, s.birthtimeMs) > before) { kept++; return false; } if (!dry) try { fs.unlinkSync(p); } catch { kept++; return false; } size += room(s); if (++n % 200 === 0) tell?.(size); return true; };
   const all = (dir, me) => {
     let list, clear = true; try { list = ls(dir); } catch { return false; }
     for (const e of list) { const p = path.join(dir, e.name); if (e.isDirectory()) { if (!all(p, true)) clear = false; continue; } if (e.isSymbolicLink()) { clear = false; continue; } let s; try { s = fs.lstatSync(p); } catch { continue; } if (!one(p, s)) clear = false; }
     if (!me || !clear) return false; if (!dry) try { fs.rmdirSync(dir); } catch { return false; } return true;
   };
-  let s; try { s = fs.lstatSync(top); } catch { return { size, n, kept }; } if (s.isSymbolicLink()) return { size, n, kept }; s.isDirectory() ? all(top, self) : one(top, s); return { size, n, kept };
+  let s; try { s = fs.lstatSync(top); } catch { return { size, n, kept, last }; } if (s.isSymbolicLink()) return { size, n, kept, last }; if (before && s.isDirectory() && fresh(top)) return { size, n, kept: 1, last }; s.isDirectory() ? all(top, self) : one(top, s); return { size, n, kept, last };
 }
 
 if (parentPort) parentPort.on('message', m => {

@@ -9,7 +9,7 @@ let ids = {}; try { ids = JSON.parse(fs.readFileSync(new URL('./ids.json', impor
 const T = process.env.TAVEUNI_CLOUD ?? ''; // 시험할 때 가짜 서버의 주소
 const at = u => (T ? `${T}/${u.replace(/^https:\/\//, '')}` : u);
 const HOW = {
-  google: { auth: 'https://accounts.google.com/o/oauth2/v2/auth', token: 'https://oauth2.googleapis.com/token', scope: 'https://www.googleapis.com/auth/calendar openid email', more: { access_type: 'offline', prompt: 'consent' } },
+  google: { auth: 'https://accounts.google.com/o/oauth2/v2/auth', token: 'https://oauth2.googleapis.com/token', need: ['https://www.googleapis.com/auth/calendar.events', 'https://www.googleapis.com/auth/calendar.calendarlist.readonly'], scope: 'https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/calendar.calendarlist.readonly openid email', more: { access_type: 'offline', prompt: 'consent' } },
   microsoft: { auth: 'https://login.microsoftonline.com/common/oauth2/v2.0/authorize', token: 'https://login.microsoftonline.com/common/oauth2/v2.0/token', scope: 'offline_access openid email Calendars.ReadWrite', more: { prompt: 'select_account' } },
 };
 export const can = kind => !!ids[kind]?.id;
@@ -26,6 +26,8 @@ async function token(kind, more) {
 export async function finish(q) {
   const w = waits.get(q.get('state') ?? ''); waits.delete(q.get('state') ?? ''); if (!w || Date.now() - w.at > 6e5 || !q.get('code')) return null;
   const j = await token(w.kind, { grant_type: 'authorization_code', code: q.get('code'), redirect_uri: w.back, code_verifier: w.check }); let who = '';
+  // 구글의 허락 화면에서는 권한을 하나씩 뺄 수 있다. 하나라도 빠지면 일정을 맞출 수 없다.
+  const got = String(j.scope ?? '').split(' '); if (!j.refresh_token || HOW[w.kind].need?.some(s => !got.includes(s))) throw new Refused(-2);
   try { const p = JSON.parse(Buffer.from(j.id_token.split('.')[1], 'base64url')); who = p.email ?? p.preferred_username ?? ''; } catch {}
   return { kind: w.kind, user: who, pass: j.refresh_token, key: j.access_token, till: Date.now() + (j.expires_in - 60) * 1000 };
 }
